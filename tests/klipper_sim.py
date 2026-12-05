@@ -44,6 +44,7 @@ class Float:
     surface: object = None
     tripped: bool = False                         # what QUERY_PROBE reads before a probe
     resist: list = field(default_factory=list)    # QUERY_PROBE answers during a push, in turn
+    blocked: list = field(default_factory=list)   # QUERY_PROBE answers during a feed, in turn
     pad_dx: float = 20.0
     pad_dy: float = 0.0
 
@@ -63,6 +64,8 @@ class Klipper:
                          for k, v in parser.items(section) if k.startswith("variable_")}
             self.macros[name] = (self.env.from_string(parser.get(section, "gcode")), variables)
         self.pos = {"X": 0.0, "Y": 0.0, "Z": 30.0, "A": 0.0}
+        self.drum = 0.0                 # degrees the drum has turned, all told
+        self.drum_moves: list[float] = []
         self.absolute = True
         self.feed = 3000.0
         self.tools, self.tool = list(tools), tool
@@ -98,6 +101,8 @@ class Klipper:
             "heater_generic hs_throat": dict(self.heater),
             "exclude_object": {"excluded_objects": list(self.excluded)},
         })
+        if self.has_drum:
+            status["manual_stepper hs_drum"] = {"position": self.drum_at}
         return status
 
     # --- Running G-code -----------------------------------------------------------------------
@@ -227,11 +232,13 @@ class Klipper:
         self.messages.append(("led", f"{p['RED']} {p['GREEN']} {p['BLUE']}"))
 
     def cmd_QUERY_PROBE(self, p):
-        """During a push the float answers from `resist` in turn; otherwise `tripped`."""
+        """During a feed or a push the float answers from `blocked` or `resist` in turn;
+        otherwise `tripped`."""
         state = self.macros["_HS_STATE"][1]
-        pushing = state["total"] > 0 and not state["done"]
-        if pushing:
-            self.last_query = self.float.resist.pop(0) if self.float.resist else False
+        moving = state["total"] > 0 and not state["done"]
+        answers = {1: self.float.blocked, 2: self.float.resist}.get(state["stage"])
+        if moving and answers is not None and (state["stage"] == 2 or state["progress"] > 0):
+            self.last_query = answers.pop(0) if answers else False
         else:
             self.last_query = self.float.tripped
 
@@ -261,10 +268,24 @@ class Klipper:
             self.pauses.append(self.messages[-1][1] if self.messages else "")
 
     def cmd_MANUAL_STEPPER(self, p):
+        if p["STEPPER"] == "hs_drum":
+            if "SET_POSITION" in p:
+                self.drum_at = float(p["SET_POSITION"])
+            if "MOVE" in p:
+                turn = float(p["MOVE"]) - self.drum_at
+                self.drum += turn
+                self.drum_at = float(p["MOVE"])
+                self.drum_moves.append(turn)
+            return
+        if p["STEPPER"] != "hs_pin":
+            raise KlipperError(f"Unknown manual_stepper {p['STEPPER']}")
         if p.get("GCODE_AXIS"):
             if self.axis_a:
                 raise KlipperError("Must unregister axis first")
             self.axis_a = True
+
+    drum_at = 0.0
+    has_drum = True             # a [manual_stepper hs_drum] in the printer's config
 
     def cmd_UNSELECT_TOOL(self, p):
         self.tool = -1

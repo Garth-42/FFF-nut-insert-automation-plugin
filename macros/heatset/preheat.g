@@ -1,4 +1,4 @@
-; heatset/preheat.g: HEATSET_PREHEAT: start heating the throat ahead of a block.
+; heatset/preheat.g: HEATSET_PREHEAT: start heating the pin ahead of a block.
 ;
 ;   M98 P"heatset/preheat.g" S<insert_temp>
 ;

@@ -1,5 +1,6 @@
 """The RepRapFirmware G-code (heatsetcore.emit) against the RRF form of the spec's worked
-example, approved on 24 Nov 2026 (docs/heatset-plan.md, "Emitted lines").
+example, approved on 24 Nov 2026 (docs/heatset-plan.md, "Emitted lines") and reworked for
+concept I on 5 Dec 2026 (DECISIONS.md #52).
 
 Worked example: defaults with the placeholder for every TBD; PETG at 245 °C; tool 3; one
 insert on object bracket_1 at X 120, Y 80, z_top 12.4; end_of_print; tallest printed
@@ -37,10 +38,10 @@ def test_golden_file_byte_for_byte():
 def test_header_commands():
     p = example_profile()
     lines = emit.header_lines(p, total_inserts=1, temp=245.0, version="0.2.6")
-    assert lines[0] == '; HEATSET profile "Concept D" heatsetcore 0.2.6'
+    assert lines[0] == '; HEATSET profile "Concept I" heatsetcore 0.2.6'
     assert lines[-2:] == [
         'M98 P"heatset/config.g" K"M3x5.7" H3 D0.400 O0.000 U0.500 W5 Q"warn" B"normal" '
-        'L10.000',
+        'L10.000 S"drum" C16',
         'M98 P"heatset/require.g" K"M3x5.7" C1 S245']
 
 
@@ -50,25 +51,27 @@ def test_header_comments_list_every_profile_value_then_the_derived_ones():
     comments = [line for line in lines if line.startswith("; ")]
     named = {line[2:].split(" = ")[0] for line in comments[1:]}
     variables = {n for group in profile.GROUPS.values() for n in group}
-    assert variables | {"name", "tbd", "L", "push", "ticks", "insert_temp_used"} <= named
-    assert "; insert_temp = auto" in comments and "; push = 5.4" in comments
-    assert "; ticks = 26" in comments
+    assert variables | {"name", "tbd", "feed", "push", "stroke", "feed_ticks", "ticks",
+                        "insert_temp_used"} <= named
+    assert "; insert_temp = auto" in comments and "; push = 4.9" in comments
+    assert "; feed = 22.5" in comments and "; ticks = 24" in comments
     assert "; filament_temps = PLA 225, PETG 245, ABS 265, ASA 265" in comments
     assert "; insert_temp_used = 235 (print temperature 220 C)" in comments
     assert all(line.isascii() for line in lines)
     assert all(line.startswith((";", "M98")) for line in lines)
 
 
-def test_rehearse_differs_only_in_the_mode():
+@pytest.mark.parametrize("mode", ["rehearse", "dry"])
+def test_rehearse_and_dry_differ_only_in_the_mode(mode):
     def whole(p):
         return emit.header_lines(p, 1, 245.0, "0.2.6") + emit.block_lines(
             p, example_block(p), 245.0)
 
-    normal, rehearse = whole(example_profile()), whole(example_profile(mode="rehearse"))
-    changed = [(a, b) for a, b in zip(normal, rehearse, strict=True) if a != b]
+    normal, other = whole(example_profile()), whole(example_profile(mode=mode))
+    changed = [(a, b) for a, b in zip(normal, other, strict=True) if a != b]
     assert len(changed) == 2
-    assert changed[0] == ("; mode = normal", "; mode = rehearse")
-    assert changed[1][0].replace('B"normal"', 'B"rehearse"') == changed[1][1]   # config.g
+    assert changed[0] == ("; mode = normal", f"; mode = {mode}")
+    assert changed[1][0].replace('B"normal"', f'B"{mode}"') == changed[1][1]   # config.g
 
 
 def test_preheat_line():
@@ -88,11 +91,20 @@ def test_two_inserts_share_one_visit():
     assert sum("insert_done.g" in line for line in lines) == 2
 
 
-def test_no_unsheath_when_l_is_zero():
-    p = example_profile(proud_after_hot=0.8, mouth_gap=0.8, local_clear=3.0)
+def test_a_hand_fed_tool_never_indexes():
+    p = example_profile(supply="hand")
     lines = emit.block_lines(p, example_block(p), 245.0)
-    assert not any("unsheath.g" in line for line in lines)
-    assert 'M98 P"heatset/push.g" D5.700 V0.5 W2.0 C3' in lines        # push = Li + e
+    assert not any("index.g" in line for line in lines)
+    drum = emit.block_lines(example_profile(), example_block(p), 245.0)
+    assert [x for x in drum if "index.g" not in x] == lines
+    assert emit.header_lines(p, 1, 245.0, "0.5.0")[-2].endswith(' S"hand" C16')
+
+
+def test_the_feed_and_push_follow_the_seat_gap():
+    p = example_profile(seat_gap=0.0, seat_dwell=0.0)
+    lines = emit.block_lines(p, example_block(p), 245.0)
+    assert 'M98 P"heatset/feed.g" D22.800 V5.0 W0.0' in lines        # R - Li + h
+    assert 'M98 P"heatset/push.g" D4.600 V0.5 W2.0 C3' in lines        # Li - g
 
 
 def test_quotes_in_an_object_name_are_doubled_in_the_parameter_only():
@@ -118,7 +130,7 @@ def test_every_speed_comes_from_the_profile():
     p = example_profile(xy_travel_speed=100.0, z_local_speed=4.0, push_speed=0.7)
     lines = emit.block_lines(p, example_block(p), 245.0)
     assert "G0 X100.000 Y80.000 F6000" in lines and "G0 Z14.800 F240" in lines
-    assert 'M98 P"heatset/push.g" D5.400 V0.7 W2.0 C3' in lines
+    assert 'M98 P"heatset/push.g" D4.900 V0.7 W2.0 C3' in lines
 
 
 # --- Klipper: the spec's own templates and worked example -----------------------------------
@@ -127,11 +139,13 @@ GOLDEN_KLIPPER = Path(__file__).parent / "data" / "heatset_golden_klipper.gcode"
 
 
 def test_klipper_golden_file_byte_for_byte():
-    """The spec's worked example, with _HS_PUSH_TICK on its 26 lines."""
+    """The spec's worked example, with _HS_FEED_TICK on its 45 lines and _HS_PUSH_TICK on
+    its 24."""
     p = example_profile(firmware="klipper")
     text = "\n".join(emit.block_lines(p, example_block(p), 245.0)) + "\n"
     assert text == GOLDEN_KLIPPER.read_text(encoding="utf-8")
-    assert text.count("_HS_PUSH_TICK\n") == routine.derived(p)["ticks"] == 26
+    assert text.count("_HS_FEED_TICK\n") == routine.derived(p)["feed_ticks"] == 45
+    assert text.count("_HS_PUSH_TICK\n") == routine.derived(p)["ticks"] == 24
 
 
 def test_klipper_header_and_preheat():
@@ -139,7 +153,8 @@ def test_klipper_header_and_preheat():
     lines = emit.header_lines(p, total_inserts=1, temp=245.0, version="0.3.0")
     assert lines[-2:] == [
         "HEATSET_CONFIG KEY=M3x5.7 TOOL=3 PAD_DROP=0.400 TRIP_OVERTRAVEL=0.000 "
-        "SURFACE_TOL=0.500 TEMP_WINDOW=5 ON_PROUD=warn MODE=normal REHEARSE_LIFT=10.000",
+        "SURFACE_TOL=0.500 TEMP_WINDOW=5 ON_PROUD=warn MODE=normal REHEARSE_LIFT=10.000 "
+        "SUPPLY=drum POCKETS=16",
         "HEATSET_REQUIRE KEY=M3x5.7 COUNT=1 TEMP=245"]
     assert emit.preheat_line(p, 232.5) == "HEATSET_PREHEAT TEMP=232.5"
 
@@ -158,13 +173,14 @@ def test_klipper_rehearse_differs_only_in_the_mode():
     assert rehearsed == config.replace("MODE=normal", "MODE=rehearse")
 
 
-def test_klipper_without_unsheath_and_with_two_inserts():
-    p = example_profile(firmware="klipper", proud_after_hot=0.8, mouth_gap=0.8)
+def test_klipper_hand_fed_with_two_inserts():
+    p = example_profile(firmware="klipper", supply="hand")
     inserts = (emit.Insert("bracket_1", 120.0, 80.0, 12.4),
                emit.Insert("bracket_1", 140.0, 80.0, 12.4))
     lines = emit.block_lines(p, example_block(p, inserts), 245.0)
     assert lines[1] == "HEATSET_BEGIN KEY=M3x5.7 TEMP=245 Z_SAFE=17.400 COUNT=2"
-    assert not any(x.startswith("HEATSET_UNSHEATH") for x in lines)
+    assert not any(x.startswith("HEATSET_INDEX") for x in lines)
+    assert sum(x.startswith("HEATSET_WITHDRAW SPEED=2.0") for x in lines) == 2
     assert sum(x == "HEATSET_INSERT_DONE" for x in lines) == 2 and lines[-1] == "HEATSET_END"
 
 

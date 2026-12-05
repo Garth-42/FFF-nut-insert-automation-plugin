@@ -4,6 +4,7 @@ emitter writes, in tests/klipper_sim.py's stand-in for Klipper.
 A print here is the header, a preheat and one end_of_print block of two inserts, z_top 12.4,
 with the default profile (its TBD placeholders taken as measured) and the Klipper templates.
 The float model: the first probe of each insert lands on the part, the press on the insert.
+The pin is axis A (0 ready, + down) and the drum is [manual_stepper hs_drum], in degrees.
 """
 
 import re
@@ -62,11 +63,11 @@ def test_a_print_inserts_both_and_keeps_count():
     k = printer(p)
     k.run_file(print_text(p))
     assert k.pauses == [] and k.probes == 4               # probe and press, twice
-    assert k.save_vars["hs_count"] == 10
-    assert k.save_vars["hs_pending"] == pytest.approx(p["follower_retract"])
+    assert k.save_vars["hs_count"] == 10 and k.drum_moves == [22.5, 22.5]   # 360 / 16
     d = routine.derived(p)
-    r = p["follower_retract"]
-    assert k.pos["A"] == pytest.approx((d["push"] + d["L"] - r) + (r + d["push"] + d["L"] - r))
+    assert max(m.a for m in k.moves) == pytest.approx(d["stroke"])   # feed, then push
+    assert k.pos["A"] == 0.0                                            # withdrawn each time
+    assert k.dwell == pytest.approx(2 * (p["seat_dwell"] + p["press_dwell"]))
     assert (k.tool, k.heater["target"], k.axis_a) == (0, 0.0, True)
     assert k.max_target == 245.0
     state = k.macros["_HS_STATE"][1]
@@ -77,13 +78,14 @@ def test_a_print_inserts_both_and_keeps_count():
 
 
 def test_heights_follow_the_spec_table():
-    """Mouth heights above s after each step: 0.8 in the push, 1.1 after the unsheath."""
+    """Mouth heights above s: h through the feed, push and withdraw, then lift and press."""
     p = prof()
     k = printer(p)
     k.run_file(print_text(p, inserts("bracket_1")))
-    zs = [round(m.z - Z_TOP, 3) for m in k.moves]
-    assert zs[zs.index(0.8):zs.index(0.8) + 2] == [0.8, 0.8]     # line up, then the push in A
-    assert 1.1 in zs and 2.6 in zs and 0.4 in zs                 # unsheath, lift, press trip
+    pin = [m for m in k.moves if m.a > 0]
+    assert {round(m.z - Z_TOP, 3) for m in pin} == {2.0}             # the mouth holds at h
+    after = [round(m.z - Z_TOP, 3) for m in k.moves[k.moves.index(pin[-1]) + 1:]]
+    assert after[:4] == [2.0, 2.6, 2.6, 0.4]       # withdraw, lift, pad over, press trip
 
 
 def test_two_prints_in_a_row():
@@ -91,7 +93,7 @@ def test_two_prints_in_a_row():
     k = printer(p)
     k.run_file(print_text(p))
     k.run_file(print_text(p))                  # axis A is registered once only
-    assert k.save_vars["hs_count"] == 8 and k.pauses == []
+    assert k.save_vars["hs_count"] == 8 and k.pauses == [] and len(k.drum_moves) == 4
 
 
 # --- Rehearse mode --------------------------------------------------------------------------
@@ -102,10 +104,43 @@ def test_rehearse_never_heats_pushes_probes_or_touches():
     k.run_file(print_text(p))
     assert k.pauses == [] and k.probes == 0
     assert (k.pos["A"], k.axis_a, k.max_target) == (0.0, False, 0.0)
-    assert k.save_vars["hs_count"] == 0
+    assert k.save_vars["hs_count"] == 0 and k.drum_moves == []
     pad_lowest = min(m.z for m in k.moves) - p["pad_drop"]
     assert pad_lowest >= Z_TOP + p["probe_start"] - 1e-9       # the approach, 2 mm above
     assert sum("rehearsed" in m for _, m in k.messages) == 2
+
+
+def test_a_dry_run_moves_the_pin_and_drum_cold_and_counts_pockets():
+    p = prof(mode="dry", tbd=["pad_dx", "tool"])
+    k = printer(p)
+    k.run_file(print_text(p))
+    assert k.pauses == [] and k.probes == 0 and k.max_target == 0.0
+    assert max(m.a for m in k.moves) == pytest.approx(routine.derived(p)["stroke"])
+    assert k.pos["A"] == 0.0 and k.drum_moves == [22.5, 22.5]
+    assert k.save_vars["hs_count"] == 10
+    pad_lowest = min(m.z for m in k.moves) - p["pad_drop"]
+    assert pad_lowest >= Z_TOP + p["probe_start"] - 1e-9         # raised like a rehearsal
+    assert sum("dry run" in m for _, m in k.messages) == 2
+
+
+# --- A hand-fed tool ------------------------------------------------------------------------
+
+def test_a_hand_fed_tool_asks_for_each_insert_and_never_turns_a_drum():
+    p = prof(supply="hand")
+    k = printer(p, count=0)                # no drum count is needed
+    k.has_drum = False
+    k.run_file(print_text(p))
+    assert len(k.pauses) == 2 and all("load one M3x5.7 insert" in x for x in k.pauses)
+    assert k.probes == 4 and k.drum_moves == [] and k.save_vars["hs_count"] == 0
+    assert max(m.a for m in k.moves) == pytest.approx(routine.derived(p)["stroke"])
+
+
+def test_drum_supply_needs_the_drum_stepper():
+    p = prof()
+    k = printer(p)
+    k.has_drum = False
+    with pytest.raises(KlipperError, match="manual_stepper hs_drum"):
+        k.run_file(print_text(p))
 
 
 # --- When something goes wrong --------------------------------------------------------------
@@ -126,8 +161,10 @@ def test_an_insert_that_keeps_resisting_is_stopped_after_its_waits():
     k.float.resist = [False, False, False] + [True] * 4     # trips after the third step
     k.run_file(print_text(p))
     assert len(k.pauses) == 1 and "still resists after 3 waits" in k.pauses[0]
-    assert k.dwell == pytest.approx(3 * p["resist_wait"] + p["press_dwell"])   # 1 press
-    assert k.save_vars["hs_count"] == 11
+    assert k.dwell == pytest.approx(3 * p["resist_wait"] + p["press_dwell"]
+                                    + 2 * p["seat_dwell"])           # 1 press, 2 feeds
+    assert k.save_vars["hs_count"] == 10 and len(k.drum_moves) == 2     # both pockets used
+    assert k.pos["A"] == 0.0
     assert xy_heights(k) >= Z_TOP + 2.6 - 1e-9
 
 
@@ -138,6 +175,18 @@ def test_a_short_wait_while_it_resists_then_it_goes_in():
     k.run_file(print_text(p))
     assert k.pauses == [] and k.save_vars["hs_count"] == 10
     assert k.macros["_HS_STATE"][1]["waits"] == 0 and k.dwell >= p["resist_wait"]
+
+
+def test_a_missed_index_stops_the_feed_and_turns_the_drum_on():
+    """The pilot lands on the web between pockets, 1 mm into the feed."""
+    p = prof()
+    k = printer(p)
+    k.float.blocked = [False, True]
+    k.run_file(print_text(p, inserts("bracket_1")))
+    assert len(k.pauses) == 1 and "1.0 mm into a 22.5 mm feed: missed index" in k.pauses[0]
+    assert max(m.a for m in k.moves) == pytest.approx(1.0) and k.pos["A"] == 0.0
+    assert k.drum_moves == [22.5] and k.save_vars["hs_count"] == 11
+    assert k.probes == 1                                          # no press
 
 
 def test_an_excluded_object_skips_its_insert():
@@ -164,22 +213,22 @@ def test_a_short_magazine_asks_for_a_refill():
     k.run_file(print_text(p))
     assert "HEATSET_REFILL KEY=M3x5.7 COUNT=n" in k.pauses[0]      # at the header
     assert k.save_vars["hs_count"] == 0                             # one insert went in
-    assert any("the magazine is empty" in x for x in k.pauses)      # the other is stopped
+    assert any("the drum is empty" in x for x in k.pauses)      # the other is stopped
 
 
 def test_the_wrong_inserts_loaded_ask_for_a_refill():
     p = prof()
     k = printer(p, key="M4x8")
     k.run_file(print_text(p))
-    assert "the magazine has 0 M3x5.7 inserts" in k.pauses[0]
+    assert "the drum has 0 M3x5.7 inserts" in k.pauses[0]
 
 
-def test_a_cold_throat_pauses_and_the_insert_is_stopped():
+def test_a_cold_pin_pauses_and_the_insert_is_stopped():
     p = prof()
     k = printer(p)
-    k.heater_follows = False                    # the throat stays at room temperature
+    k.heater_follows = False                    # the pin heater stays at room temperature
     k.run_file(print_text(p))
-    assert "the throat is at 20.0 C and needs 245.0 C" in k.pauses[0]
+    assert "the pin heater is at 20.0 C and needs 245.0 C" in k.pauses[0]
     assert k.probes == 0 and k.save_vars["hs_count"] == 12
     assert k.dwell >= 3 * 60                    # the block and each insert waited
 
@@ -203,7 +252,7 @@ def test_an_overpressed_insert_warns():
 # --- Refusals -------------------------------------------------------------------------------
 
 @pytest.mark.parametrize(("change", "message"), [
-    ({"mode": "fast"}, "MODE must be normal or rehearse"),
+    ({"mode": "fast"}, "MODE must be normal, rehearse or dry"),
     ({"tool": 7}, "tool 7 has no tool_number"),
 ])
 def test_the_header_refuses_bad_values(change, message):
@@ -219,7 +268,8 @@ def test_the_header_refuses_bad_values(change, message):
 
 def test_routine_commands_refuse_outside_a_block():
     k = printer(prof())
-    for line in ("HEATSET_Z HEIGHT=1 SPEED=5", "_HS_PUSH_TICK", "HEATSET_INSERT_DONE"):
+    for line in ("HEATSET_Z HEIGHT=1 SPEED=5", "_HS_FEED_TICK", "_HS_PUSH_TICK",
+                 "HEATSET_INDEX", "HEATSET_INSERT_DONE"):
         with pytest.raises(KlipperError, match="outside HEATSET_BEGIN"):
             k.run(line)
 
@@ -262,8 +312,9 @@ def test_every_command_the_emitter_writes_is_a_macro_reading_its_parameters():
              if re.match(r"(HEATSET_|_HS_)", x)]
     assert {x.split()[0] for x in calls} == {
         "HEATSET_CONFIG", "HEATSET_REQUIRE", "HEATSET_PREHEAT", "HEATSET_BEGIN",
-        "HEATSET_INSERT_START", "HEATSET_PROBE", "HEATSET_Z", "_HS_PUSH_START",
-        "_HS_PUSH_TICK", "_HS_PUSH_END", "HEATSET_UNSHEATH", "HEATSET_RETRACT",
+        "HEATSET_INSERT_START", "HEATSET_PROBE", "HEATSET_Z", "_HS_FEED_START",
+        "_HS_FEED_TICK", "_HS_FEED_END", "_HS_PUSH_START", "_HS_PUSH_TICK", "_HS_PUSH_END",
+        "HEATSET_WITHDRAW", "HEATSET_INDEX",
         "HEATSET_PRESS", "HEATSET_INSERT_DONE", "HEATSET_END"}
     for line in calls:
         name, *args = line.split()

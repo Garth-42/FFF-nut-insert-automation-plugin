@@ -3,7 +3,7 @@
 ;   M98 P"heatset/end.g"
 ;
 ; Lifts to the block's safe height and selects the tool that was printing before the
-; block. Deselecting the heat-set tool puts its throat at standby; after the print's last
+; block. Deselecting the heat-set tool puts its pin heater at standby; after the print's last
 ; insert it is turned off.
 
 if !global.hs_in_block

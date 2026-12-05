@@ -219,13 +219,14 @@ def keep_out_problem(prof: dict, spec: InsertSpec, z_top: float,
     p, h = prof["pad_drop"], prof["mouth_gap"]
     mouth_press = (spec.x - prof["pad_dx"], spec.y - prof["pad_dy"])
     checks = (
-        ("the heater block, mouth over the hole", (spec.x, spec.y), prof["block_r"],
-         h + prof["block_clearance"]),
+        ("the drum and floor plate, mouth over the hole", (spec.x, spec.y), prof["body_r"],
+         h + prof["body_clearance"]),
+        ("the guide tube, mouth over the hole", (spec.x, spec.y), prof["tube_od"] / 2, h),
         ("the pad, beside the hole during the hot push",
          (spec.x + prof["pad_dx"], spec.y + prof["pad_dy"]), prof["pad_d"] / 2, h - p),
-        ("the heater block, pad over the hole", mouth_press, prof["block_r"],
-         p + prof["block_clearance"]),
-        ("the tube tip, pad over the hole", mouth_press, prof["tube_od"] / 2, p),
+        ("the drum and floor plate, pad over the hole", mouth_press, prof["body_r"],
+         p + prof["body_clearance"]),
+        ("the guide tube, pad over the hole", mouth_press, prof["tube_od"] / 2, p),
     )
     for what, (cx, cy), radius, height in checks:
         tall = printed[np.maximum(printed[:, 2], printed[:, 5]) > z_top + height + Z_EPS]
@@ -278,7 +279,7 @@ def place(text: str, inserts, prof: dict, *, on_error: str = "block", version: s
     placed.sort(key=lambda p: p.line)
     blocks = _blocks(parsed, placed, prof)
     capacity = prof["magazine_capacity"]
-    if len(placed) > capacity:                       # rule 9: those past the capacity
+    if profile.magazine_problem(prof, len(placed)):  # rule 9: those past the capacity
         order = [p for block in blocks for p in block]
         problem = profile.magazine_problem(prof, len(placed))
         for p in order[capacity:]:

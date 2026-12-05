@@ -145,9 +145,9 @@ PREVIEW_HTML = r"""<!doctype html>
     }
     return null;
   }
-  // The tool around an insert: mouth over the hole in the hot push (solid: heater block,
-  // and the pad beside the hole), pad over the hole in the press (dashed: pad, and the
-  // heater block and tube tip beside it). docs/HEATSET_GCODE_SPEC.md, rule 8.
+  // The tool around an insert: mouth over the hole in the hot push (solid: drum and floor
+  // plate, and the pad beside the hole), pad over the hole in the press (dashed: pad, and
+  // the drum and guide tube beside it). docs/HEATSET_GCODE_SPEC.md, rule 8.
   function footprints(project, n, strong) {
     var p = profileFor(n);
     if (!p || !n.placement || n.z_high == null) { return; }
@@ -156,10 +156,10 @@ PREVIEW_HTML = r"""<!doctype html>
     ctx.strokeStyle = css('--accent') || '#009688';
     ctx.globalAlpha = strong ? 0.9 : 0.3; ctx.lineWidth = 1;
     ctx.setLineDash([]); ctx.beginPath();
-    circle(project, x, y, z, p.block_r); circle(project, x + dx, y + dy, z, p.pad_d / 2);
+    circle(project, x, y, z, p.body_r); circle(project, x + dx, y + dy, z, p.pad_d / 2);
     ctx.stroke();
     ctx.setLineDash([5, 4]); ctx.beginPath();
-    circle(project, x, y, z, p.pad_d / 2); circle(project, x - dx, y - dy, z, p.block_r);
+    circle(project, x, y, z, p.pad_d / 2); circle(project, x - dx, y - dy, z, p.body_r);
     circle(project, x - dx, y - dy, z, p.tube_od / 2);
     ctx.stroke();
     ctx.restore();

@@ -1,7 +1,8 @@
 # Heat-set inserts: plan
 
-Nov 25, 2026 · revision 6: RepRapFirmware first, after your answers and
-`docs/HEATSET_GCODE_SPEC.md`. Built so far: milestone 0 (wheel 0.2.4), the export pop-up
+Dec 5, 2026 · revision 7: concept I, the raised revolver, with the drum on its own index
+stepper (DECISIONS.md #54, wheel 0.5.0). Revision 6 (25 Nov) was RepRapFirmware first, after
+your answers and `docs/HEATSET_GCODE_SPEC.md`. Built so far: milestone 0 (wheel 0.2.4), the export pop-up
 (0.2.5), milestone 1, the heat-set profile and settings schema 2 (0.2.6), milestones 2
 to 5: the routine math, the RRF emitter with its golden file, placement in a real export,
 detection and checks (DECISIONS.md #47), and milestone 6 (wheel 0.3.0): the plugin finds
@@ -16,6 +17,32 @@ bring-up kit (check macros for both firmwares and the air test from `heatsetcore
 and the test coupons in `models/` are ready. Both stand-ins are written from the firmware
 documentation, so neither firmware's macros have run on a printer: bring them up in
 rehearse mode first (milestone 8), starting with a real RRF export (manual check G).
+
+## Concept I (revision 7)
+
+The tool changed from concept D (a hot throat under a magazine, a follower on axis A, a catch
+and an unsheath) to concept I: a 16-pocket drum, each insert held by an O-ring, and a hot pin
+on a lead screw (axis A) that spears the insert in the station pocket, carries it down the
+guide tube, presses it in and withdraws. The drum turns on its own index stepper (axis U in
+RepRapFirmware, `[manual_stepper hs_drum]` in Klipper), so the indexing can be built and
+tested apart from the rest of the tool; a ratchet driven by the pin stays a possible later
+option. The pocket count is a profile setting (`magazine_capacity`), passed to firmware,
+which indexes by 360 / pockets, always forward, from a homing switch.
+
+For the prototypes before the whole tool:
+
+- **Dry mode** runs the pin and the drum cold, with no probe and no contact.
+  `heatsetcore.bringup --mode dry --count 16` writes an air test that turns a printed drum a
+  whole turn, a feed, withdraw and index per pocket. This is the first piece the bench work
+  needs.
+- **Hand supply** (`supply: hand`) drops the drum: the firmware asks for one insert in the
+  station pocket before each insert and never indexes.
+
+The spec is rewritten for concept I; the routine has twelve steps (feed, hot push, withdraw
+and index replace the hot push, unsheath and retract). Settings schema 3 migrates concept D
+profiles. Open questions are in the spec: proving an insert is on the pin, whether the force
+sensor stays a whole-tool float or becomes a pin-carriage spring with an optical sensor (the
+CAD work), the O-ring's push-out force, withdraw speed, and homing order.
 
 ## Summary
 
@@ -49,12 +76,13 @@ What changed since revision 1:
 | When | `after_layer` by default: right after the layer that prints `z_top`. `end_of_print` stays available | Your answer, 24 Nov. The spec's default was `end_of_print` |
 | Temperature | A manual override in the panel (blank: automatic); else the print tool's target temperature in the G-code plus `insert_temp_offset` (+15 °C); else your filament table | Your answers, 24 Nov |
 | Tilted or inverted insert | A warning and no insert command (`W_TILTED`, `W_INVERTED`). A vertical hole in a surface that is not flat is still refused (`E_SURFACE`) | Your answer, 24 Nov |
-| Magazine capacity | A profile variable, `magazine_capacity`, TBD until measured. Rule 9 refuses a print with more inserts | Your answer, 24 Nov |
+| Drum pockets | A profile variable, `magazine_capacity`, 16 by default, passed to firmware. Rule 9 refuses a print with more inserts than the drum holds; a hand-fed tool has no limit | Your answer, 24 Nov; concept I, 5 Dec |
+| Index | A separate stepper turns the drum 360 / pockets, forward only, from a homing switch. A ratchet is a later option | Your plan, 5 Dec |
 | Hold-down warning | Two TBD profile variables: `min_contact_area` (mm²) and `max_height_ratio` (height ÷ √area). Warn when a part fails either | Your answer, 24 Nov |
 | Insert errors | With `on_error: skip` a failing insert is left out and named in a comment, as nuts are. An export with any errors raises a pop-up warning once it finishes, built for nuts in wheel 0.2.5 | Your answer, 24 Nov; DECISIONS.md #41 |
 | Panel layout | A Machine settings tab for the heat-set tool's hardware values, apart from the process settings | Your suggestion, 24 Nov |
 | Insert size | One per tool, in the tool profile | Spec |
-| Routine | The spec's eleven steps, header, preheat, blocks, rehearse mode | Spec |
+| Routine | The spec's twelve steps for concept I, header, preheat, blocks, rehearse and dry mode, drum or hand supply | Spec, revised 5 Dec |
 | Where code goes | `heatsetcore` beside `nutcore`; Orca glue in `nut_inserter`; RRF macros under `macros/heatset/` | Spec |
 | Grouping | One block per insertion point, nearest-neighbour order. A nut block due at the same point goes first | Spec, and revision 1 |
 
@@ -69,9 +97,9 @@ reference, read on 24 Nov.
 
 - **The probe is bounded.** `G38.2 K<probe> Z<limit>` stops at the limit and reports an error if the
   float never trips. The spec's Klipper guard "PROBE has no travel limit" does not arise.
-- **The push is one line.** G38 accepts any axis, A included. `G38.3 K<probe> A<target>` feeds the
-  follower until the float trips or the target is reached. The resist-and-wait logic loops inside
-  `push.g`, so the G-code carries one line instead of 26 `_HS_PUSH_TICK` lines.
+- **The feed and the push are one line each.** G38 accepts any axis, A included.
+  `G38.3 K<probe> A<target>` drives the pin until the float trips or the target is reached. The resist-and-wait logic loops inside
+  `push.g`, so the G-code carries one line instead of Klipper's tick lines.
 - **Macros act on what they measure.** RRF meta commands (`if`, `while`, `var`, `global`, `set`,
   `echo`) run inside a macro, so Klipper's render-before-run and no-loop workarounds are not needed.
 - **No frame trap.** G38 targets are user coordinates, after tool offsets, and the trip height reads
@@ -85,7 +113,7 @@ reference, read on 24 Nov.
   three. Macro parameters and variables need 3.3, and `T T{expression}` needs 3.4.
 - **Abort becomes a question.** RRF's `abort` ends the whole print, and after a pause and resume
   the print's own moves would run on with the tool where it stopped. So `fail.g` stays in place
-  with the throat at standby (`M568 P<tool> A1`) and asks with a blocking `M291`: go on without
+  with the pin raised to ready and its heater at standby (`M568 P<tool> A1`) and asks with a blocking `M291`: go on without
   the insert, lifting clear, or stop the print (DECISIONS.md #49).
 - **Preheat without selecting the tool:** `M568 P<tool> S<temp> A2` heats the heat-set tool to its
   active temperature while the print tool keeps printing.
@@ -98,33 +126,35 @@ reference, read on 24 Nov.
   Whether the name or the index is the reliable key is to be confirmed with `M486`, which lists the
   objects, on the printer.
 - **Hard limits** live in `/sys/heatset/limits.g` as globals, never in G-code, with the spec's
-  values: 290 °C, 8 mm per push, 2 mm per unsheath, 10 s waits, 5 mm/s probe and press speeds.
+  values: 290 °C, 40 mm per feed, 8 mm per push, 10 s waits, 5 mm/s probe and press speeds, and
+  the drum's index speed.
 - **Where the files go:** `macros/heatset/*.g` in the repository, installed to `/sys/heatset/` on the
   printer, because `M98` resolves a relative name against `/sys`.
 
 **Emitted lines.** Each spec command becomes one `M98` call. RRF hands each extra letter to the
 macro as `param.<letter>`. The letters avoid G, M, N, T and P, as the spec asks. They also avoid R,
-which `M98` uses itself, and A, the follower axis. Speeds keep the spec's mm/s with one decimal,
-under V, so they cannot be mistaken for RRF's F in mm/min. `G0` lines stay as they are. Proposed:
+which `M98` uses itself, and A and U, the pin and drum axes. Speeds keep the spec's mm/s with one decimal,
+under V, so they cannot be mistaken for RRF's F in mm/min. `G0` lines stay as they are. As built, for concept I (revision 7):
 
 | Spec command | RRF line |
 | --- | --- |
-| `HEATSET_CONFIG` | `M98 P"heatset/config.g" K"<key>" H<tool> D<p> O<delta> U<surface_tol> W<temp_window> Q"<on_proud>" B"<mode>" L<rehearse_lift>` |
+| `HEATSET_CONFIG` | `M98 P"heatset/config.g" K"<key>" H<tool> D<p> O<delta> U<surface_tol> W<temp_window> Q"<on_proud>" B"<mode>" L<rehearse_lift> S"<supply>" C<pockets>` |
 | `HEATSET_REQUIRE` | `M98 P"heatset/require.g" K"<key>" C<total_inserts> S<temp>` |
 | `HEATSET_PREHEAT` | `M98 P"heatset/preheat.g" S<temp>` |
 | `HEATSET_BEGIN` | `M98 P"heatset/begin.g" K"<key>" S<temp> Z<z_safe> C<n>` |
 | `HEATSET_INSERT_START` | `M98 P"heatset/insert_start.g" I<i> O"<object>" X<x> Y<y> Z<z_top>` |
 | `HEATSET_PROBE` | `M98 P"heatset/probe.g" V<probe_speed>` |
 | `HEATSET_Z` | `M98 P"heatset/z.g" H<height> V<speed>` |
+| `_HS_FEED_START`, the ticks, `_HS_FEED_END` | `M98 P"heatset/feed.g" D<feed> V<feed_speed> W<seat_dwell>` |
 | `_HS_PUSH_START`, the ticks, `_HS_PUSH_END` | `M98 P"heatset/push.g" D<push> V<push_speed> W<resist_wait> C<resist_retries>` |
-| `HEATSET_UNSHEATH` | `M98 P"heatset/unsheath.g" D<L> V<unsheath_speed>`, only when L > 0 |
-| `HEATSET_RETRACT` | `M98 P"heatset/retract.g" D<r> V<retract_speed>` |
+| `HEATSET_WITHDRAW` | `M98 P"heatset/withdraw.g" V<withdraw_speed>` |
+| `HEATSET_INDEX` | `M98 P"heatset/index.g"`, drum supply only |
 | `HEATSET_PRESS` | `M98 P"heatset/press.g" V<press_speed> W<press_dwell> U<flush_tol> L<press_guard>` |
 | `HEATSET_INSERT_DONE` | `M98 P"heatset/insert_done.g"` |
 | `HEATSET_END` | `M98 P"heatset/end.g"` |
 
 The emitter doubles any `"` inside a string value, as RRF requires. The spec's worked example in this
-form, proposed as the RRF golden file (same inputs: defaults with every TBD placeholder, PETG at
+form, the RRF golden file (same inputs: defaults with every TBD placeholder, PETG at
 245 °C, tool 3, one insert on `bracket_1` at X 120, Y 80, `z_top` 12.4, `end_of_print`):
 
 ```gcode
@@ -139,10 +169,11 @@ G0 Z14.800 F300
 M98 P"heatset/probe.g" V2.0
 M98 P"heatset/z.g" H3.000 V5.0
 G0 X120.000 Y80.000 F1800
-M98 P"heatset/z.g" H0.800 V5.0
-M98 P"heatset/push.g" D5.400 V0.5 W2.0 C3
-M98 P"heatset/unsheath.g" D0.300 V1.0
-M98 P"heatset/retract.g" D0.300 V2.0
+M98 P"heatset/z.g" H2.000 V5.0
+M98 P"heatset/feed.g" D22.500 V5.0 W2.0
+M98 P"heatset/push.g" D4.900 V0.5 W2.0 C3
+M98 P"heatset/withdraw.g" V2.0
+M98 P"heatset/index.g"
 M98 P"heatset/z.g" H2.600 V5.0
 G0 X100.000 Y80.000 F1800
 M98 P"heatset/press.g" V1.0 W3.0 U0.100 L0.300
@@ -152,9 +183,9 @@ M98 P"heatset/end.g"
 ```
 
 The header becomes `M98 P"heatset/config.g" K"M3x5.7" H3 D0.400 O0.000 U0.500 W5 Q"warn"
-B"normal" L10.000` and `M98 P"heatset/require.g" K"M3x5.7" C1 S245`. Every number traces to the
-profile, the model or a formula, as the spec requires. `push_step`, the tick count and rule 4 only
-matter for Klipper.
+B"normal" L10.000 S"drum" C16` and `M98 P"heatset/require.g" K"M3x5.7" C1 S245`. Every number traces to the
+profile, the model or a formula, as the spec requires. `feed_step`, `push_step` and the tick counts only
+matter for Klipper; rule 4 still bounds them.
 
 ## Found in a real Orca export
 
@@ -233,19 +264,24 @@ needed beyond `object.name`, which the probe found.
 
 ## Settings
 
-Schema 2 adds a `heatset` section beside `settings` and `nuts`:
+Schema 2 added a `heatset` section beside `settings` and `nuts`; schema 3 holds concept I
+profiles. Migrating 2 to 3 keeps every value that still applies, drops the concept D ones
+(`rest_recess`, `follower_retract`, `unsheath_speed`, `retract_speed`, `block_r`,
+`block_clearance`), and resets `mouth_gap`, `tube_od` and `magazine_capacity` to the concept I
+defaults:
 
 ```json
 "heatset": {
   "profiles": [{
-    "name": "Concept D",
-    "firmware": "reprapfirmware",
+    "name": "Concept I",
+    "firmware": "reprapfirmware", "supply": "drum", "magazine_capacity": 16,
     "insert_key": "M3x5.7", "insert_length": 5.7, "insert_od": 4.6,
-    "rest_recess": 0.0, "pad_dx": 20.0, "pad_dy": 0.0, "pad_drop": 0.4,
+    "pin_ready": 26.5, "pilot_length": 5.5, "drum_top": 20.0, "pin_reach": 3.0,
+    "pad_dx": 20.0, "pad_dy": 0.0, "pad_drop": 0.4, "seat_gap": 0.3,
     "insert_temp": null, "insert_temp_offset": 15,
-    "magazine_capacity": 12, "min_contact_area": 100.0, "max_height_ratio": 3.0,
-    "tbd": ["rest_recess", "pad_dx", "pad_dy", "pad_drop", "block_r", "block_clearance",
-            "trip_overtravel", "float_travel", "trip_force", "tool", "magazine_capacity",
+    "min_contact_area": 100.0, "max_height_ratio": 3.0,
+    "tbd": ["pin_ready", "drum_top", "pin_reach", "pad_dx", "pad_dy", "pad_drop", "body_r",
+            "body_clearance", "trip_overtravel", "float_travel", "trip_force", "tool",
             "min_contact_area", "max_height_ratio"]
   }]
 }
@@ -423,16 +459,17 @@ and the plugin and pages added as 6. Each ends with its tests passing and a comm
 | 6. Plugin and pages (done, 0.3.0) | State, gate, export (`heatsetcore/export.py`), panel tabs, tab footprints | Plugin cases pass (`tests/test_plugin.py`, `tests/test_heatset_export.py`); wheel 0.3.0 builds (DECISIONS.md #48) |
 | 7. RRF macros (written, not yet run) | `macros/heatset/*.g` and `limits.g`; install and bring-up in `macros/heatset/README.md` | Static checks pass (`tests/test_heatset_macros.py`; DECISIONS.md #49); the macros run in `tests/rrf_sim.py` through a normal print, rehearse mode and every failure path (`tests/test_rrf_macros.py`; DECISIONS.md #51). Still to do on the printer: every macro in rehearse mode, `M37` simulation of a whole file |
 | 8. Bring-up | Manual, as the spec, on the RRF printer, with the kit: check macros, the air test (`heatsetcore.bringup`) and `models/heatset_bringup_coupon.3mf` (DECISIONS.md #51). First, a real RRF export saved as `tests/data/sample_rrf.gcode` (manual check G) | `tests/test_heatset_rrf_export.py` passes on that file; a rehearse run, every TBD measured, a coupon insert within `flush_tol` |
+| 10. Concept I (done, 0.5.0; not yet on a printer) | The spec rewritten for the raised revolver; profile schema 3; feed, push, withdraw and index in both emitters and both macro sets; dry mode and hand supply; the dry air test | Golden files regenerated; both stand-ins run a normal print, rehearse, dry, hand-fed and every failure path, including a missed index (DECISIONS.md #54) |
 | 9. Klipper (done, 0.4.0; not yet on a printer) | The spec's Klipper templates, its golden file, `firmware/klipper/heatset_macros.cfg`, `heatset_limits.cfg` and `heatset_checks.cfg` | The spec's Klipper golden file byte for byte; P14; the macros run on the emitted G-code in `tests/klipper_sim.py` (DECISIONS.md #50) |
 
 **Klipper bring-up has no probe check.** RRF's `check_probe.g` lowers at most D mm until the float
 trips. Klipper's `PROBE` takes no travel limit, so `heatset_checks.cfg` has only
-`HEATSET_CHECK_FLOAT` and `HEATSET_CHECK_FOLLOWER` (DECISIONS.md #51). On Klipper, check the probe
+`HEATSET_CHECK_FLOAT`, `HEATSET_CHECK_PIN` and `HEATSET_CHECK_DRUM` (DECISIONS.md #51, #54). On Klipper, check the probe
 by hand, as `firmware/klipper/README.md` says: `PROBE PROBE_SPEED=1` with the pad a few millimetres
 over a flat plate, ready to stop it. The same holds in a print: `HEATSET_PROBE` refuses a float
 that reads tripped before it starts and a surface more than `surface_tol` from `z_top` after it
 stops, but the move itself runs until the float trips or Z reaches `position_min`. Bounded
-probing on Klipper needs the spec's Python extra (heatset.py), under Later; until then a broken
+probing on Klipper needs a Klipper Python extra (heatset.py), not planned yet; until then a broken
 float wire reads tripped (the README's wiring) and the open check catches it, but a float
 that sticks open is not caught until Z reaches `position_min`.
 
@@ -441,8 +478,10 @@ that sticks open is not caught until Z reaches `position_min`.
 - **Insert height check**, as you asked. When the body's top is more than half a layer from the
   hole's rim, warn: the press always ends flush with the probed surface, so the model would not
   show what the printer does.
-- The spec's "Not now": the Klipper Python extra, more sizes per tool, plates after the first,
-  refills mid-print.
+- The spec's "Not now": more sizes per tool, plates after the first, drum swaps mid-print.
+- A ratchet index driven by the pin, in place of the drum stepper, once the rest of the tool
+  works.
+- A check that an insert is on the pin (see the spec's open questions).
 
 ## Sources
 

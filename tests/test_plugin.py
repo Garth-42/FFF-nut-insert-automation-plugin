@@ -277,14 +277,14 @@ def _schema_1_library():
 def test_a_saved_schema_1_library_is_migrated_not_replaced(plugin):
     plugin.insert._saved = json.dumps(_schema_1_library())
     config, problem = state.read_config()
-    assert problem is None and config["schema"] == 2 and "heatset" in config
+    assert problem is None and config["schema"] == 3 and "heatset" in config
     assert config["nuts"][0]["flat"]["width"] == [5.65, 5.85]
 
 
 def test_a_library_exported_before_schema_2_still_imports(plugin):
     plugin.panel.on_message({"type": "save_config", "config": _schema_1_library()})
     saved = json.loads(plugin.insert._saved)
-    assert saved["schema"] == 2 and saved["nuts"][0]["flat"]["width"] == [5.65, 5.85]
+    assert saved["schema"] == 3 and saved["nuts"][0]["flat"]["width"] == [5.65, 5.85]
     assert saved["heatset"]["profiles"][0]["insert_key"] == "M3x5.7"
     assert plugin.panel.posted[-1]["type"] != "error"
 
@@ -458,7 +458,7 @@ def test_one_check_finds_nuts_and_inserts(plugin):
 def test_the_gate_names_an_unmeasured_profile_once(plugin):
     config = small_insert_config()
     del config["heatset"]["profiles"][0]["tbd"]
-    config["heatset"]["profiles"][0]["tbd"] = ["pad_dx", "magazine_capacity"]
+    config["heatset"]["profiles"][0]["tbd"] = ["pad_dx", "pin_ready"]
     save(plugin, config)
     two = translation((HOLE[0] + 20, HOLE[1], 0.0))
     orca._fake.set_model(scene(([hole_block(hole=2.5, depth=2.0, height=6.4), insert_body(
@@ -468,7 +468,7 @@ def test_the_gate_names_an_unmeasured_profile_once(plugin):
     assert [n.status for n in state.report.nuts] == ["error", "error"]
     gate = plugin.insert.execute(orca._fake.Ctx(orca.slicing.Step.posSlice))
     assert gate.status == FAIL
-    assert gate.message.count("rule 5") == 1 and "pad_dx, magazine_capacity" in gate.message
+    assert gate.message.count("rule 5") == 1 and "pad_dx, pin_ready" in gate.message
 
     config["heatset"]["profiles"][0]["mode"] = "rehearse"
     save(plugin, config)                         # saving checks again
@@ -563,8 +563,8 @@ def test_profile_check_names_the_rule_and_gives_derived_values(plugin):
     plugin.panel.on_message({"type": "check_profile", "profile": good})
     reply = plugin.panel.posted[-1]
     assert reply["type"] == "profile_check" and reply["problems"] == []
-    assert reply["derived"]["push"] == pytest.approx(0.8 + 0.0 + 5.7 - 1.1)
-    bad = {**good, "pad_drop": 0.9}
+    assert reply["derived"]["push"] == pytest.approx(5.7 - 1.1 + 0.3)        # Li - g + c
+    bad = {**good, "pad_drop": 2.1}
     plugin.panel.on_message({"type": "check_profile", "profile": bad})
     reply = plugin.panel.posted[-1]
     assert reply["derived"] is None and any("rule 1" in p for p in reply["problems"])

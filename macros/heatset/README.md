@@ -3,7 +3,7 @@
 The heat-set G-code the plugin writes calls these macros, one `M98 P"heatset/<name>.g"`
 line per command of `docs/HEATSET_GCODE_SPEC.md`. They need RepRapFirmware 3.6 or later
 (standalone). They have not run on a printer yet: bring them up in rehearse mode first
-(below), with a hand near the emergency stop.
+(below), then dry mode, with a hand near the emergency stop.
 
 ## Install
 
@@ -11,21 +11,26 @@ line per command of `docs/HEATSET_GCODE_SPEC.md`. They need RepRapFirmware 3.6 o
    Control, System, make the folder `heatset`). `M98` looks for `heatset/<name>.g` under
    `/sys`. Do not put them in `/sys/` itself: `config.g` here is the heat-set header's
    macro, not the printer's.
-2. In `/sys/config.g`, define the heat-set tool, the follower and the float, then add the
-   last line:
-   - the tool (`M563`) with the throat heater (`M950`, `M307`, `M143` at or below 290 C),
-     and its offsets (`G10`) so that X, Y and Z are the centre of the tube mouth;
-   - the follower as axis A, **linear** (`M584 A... R0`), with `M92`, `M203`, `M208` limits
-     covering its travel, and a way to home it;
+2. In `/sys/config.g`, define the heat-set tool, the pin, the drum and the float, then add
+   the last line:
+   - the tool (`M563`) with the pin heater (`M950`, `M307`, `M143` at or below 290 C),
+     and its offsets (`G10`) so that X, Y and Z are the centre of the guide tube mouth;
+   - the pin's lead screw as axis A, **linear** (`M584 A... R0`), with `M92`, `M203` and
+     `M208` limits covering its stroke. A0 is ready (the pilot just above the drum) and +A
+     moves the pin down toward the mouth. Home it so that A0 is ready (`homea.g`);
+   - the drum's index stepper as axis U, **rotational** (`M584 U... R1`), in degrees, with
+     `M92` steps per degree and a homing switch (`homeu.g`). Home it so that a pocket sits
+     over the guide tube at U0, and always approach that switch from the same direction.
+     Not needed for a hand-fed tool (supply `hand` in the plugin);
    - the float as a probe (`M558 K<n> P<type> C"<pin>"`, threshold with `G31 K<n> P500`),
      reading triggered when unplugged;
    - `M98 P"heatset/init.g"`.
 3. Edit `limits.g`: the float's probe number (`hs_probe`) and anything you want lower.
 4. Restart. The console says `heatset: ready`.
-5. Load the magazine and tell the macros: `M98 P"heatset/refill.g" K"M3x5.7" C12`.
+5. Load the drum and tell the macros: `M98 P"heatset/refill.g" K"M3x5.7" C16`.
 
-The plugin's Machine settings tab must match: the tool number, and firmware
-RepRapFirmware.
+The plugin's Machine settings tab must match: the tool number, firmware RepRapFirmware,
+the supply (drum or hand) and the pockets in the drum.
 
 ## What each file does
 
@@ -33,60 +38,67 @@ Called by the print G-code, in this order:
 
 | File | Spec command | Does |
 | --- | --- | --- |
-| `config.g` | HEATSET_CONFIG | In the header: checks the tool, axis A, the float and the values; keeps them for the print. Ends the print if anything is wrong, before anything is printed |
-| `require.g` | HEATSET_REQUIRE | In the header: the key, the temperature limit, the follower homed, enough inserts |
-| `preheat.g` | HEATSET_PREHEAT | Heats the throat ahead of a block without selecting the tool |
-| `begin.g` | HEATSET_BEGIN | Lifts to the safe height, selects the heat-set tool, waits for the throat, checks the magazine |
-| `insert_start.g` | HEATSET_INSERT_START | Skips the insert if its object is cancelled; checks position, magazine, temperature, the float open |
+| `config.g` | HEATSET_CONFIG | In the header: checks the tool, axes A and U, the float and the values; keeps them for the print. Ends the print if anything is wrong, before anything is printed |
+| `require.g` | HEATSET_REQUIRE | In the header: the key, the temperature limit, the pin and drum homed, enough inserts |
+| `preheat.g` | HEATSET_PREHEAT | Heats the pin ahead of a block without selecting the tool |
+| `begin.g` | HEATSET_BEGIN | Lifts to the safe height, selects the heat-set tool, puts the pin at ready, waits for the pin heater, checks the drum |
+| `insert_start.g` | HEATSET_INSERT_START | Skips the insert if its object is cancelled; checks position, drum, temperature, the float open. A hand-fed tool asks you to load one insert |
 | `probe.g` | HEATSET_PROBE | Lowers until the float trips and takes the surface from it; refuses a surface off by more than surface_tol |
 | `z.g` | HEATSET_Z | Mouth to a height above the probed surface |
-| `push.g` | the hot push | Feeds the follower until the push is done; waits when the insert resists, at most resist_retries times |
-| `unsheath.g` | HEATSET_UNSHEATH | Mouth up and follower forward together, so the tube slides off the insert |
-| `retract.g` | HEATSET_RETRACT | Backs the follower off; the next push takes it up |
+| `feed.g` | HEATSET_FEED | Drives the pin down from ready, through the station pocket and down the tube, stopping if the float trips (missed index or a jam); then lets the insert seat |
+| `push.g` | HEATSET_PUSH | Drives the hot pin on until the push is done; waits when the insert resists, at most resist_retries times |
+| `withdraw.g` | HEATSET_WITHDRAW | Raises the pin back to ready, out of the insert and clear of the drum |
+| `index.g` | HEATSET_INDEX | Turns the drum one pocket on (360 / pockets on axis U), once the pin is at ready. Drum supply only |
 | `press.g` | HEATSET_PRESS | Presses with the pad until the float trips, dwells, and checks how proud the insert is |
-| `insert_done.g` | HEATSET_INSERT_DONE | Counts the insert out of the magazine and logs it |
+| `insert_done.g` | HEATSET_INSERT_DONE | Counts the used pocket off the drum and logs the insert |
 | `end.g` | HEATSET_END | Lifts to the safe height and gives the print back to the print tool |
 
 Used by the others, or by you:
 
 | File | Does |
 | --- | --- |
-| `init.g` | Declares the globals, runs `limits.g`, finds axis A, reads `count.g`. From `config.g` |
-| `limits.g` | Hard limits and wiring: 290 C, 8 mm per push, 2 mm per unsheath or retract, 10 s waits, 5 mm/s probe and press |
-| `heat.g` | Waits for the throat, up to `hs_temp_settle` seconds |
-| `stock.g` | Asks for a refill while the magazine is short |
-| `fail.g` | Stops an insert or a block and asks: go on without it, or stop the print |
-| `stop.g` | Ends the print: throat and print tool heaters off, then `abort` |
-| `save.g` | Writes `count.g`: inserts left, their key, the pending follower retract |
-| `refill.g` | You run it after loading the magazine |
+| `init.g` | Declares the globals, runs `limits.g`, finds axes A and U, reads `count.g`. From `config.g` |
+| `limits.g` | Hard limits and wiring: 290 C, 40 mm per feed, 8 mm per push, 10 s waits, 5 mm/s probe and press, the drum's index speed |
+| `heat.g` | Waits for the pin heater, up to `hs_temp_settle` seconds |
+| `stock.g` | Asks for a refill while the drum is short |
+| `fail.g` | Raises the pin to ready, then stops an insert or a block and asks: go on without it, or stop the print |
+| `stop.g` | Ends the print: pin heater and print tool heaters off, then `abort` |
+| `save.g` | Writes `count.g`: inserts left in the drum and their key |
+| `refill.g` | You run it after loading the drum |
 
 Bring-up checks, which you run from the console (below):
 
 | File | Does |
 | --- | --- |
 | `check_float.g` | Reads the float free, then watches 15 s for you to push it up. Nothing moves |
-| `check_follower.g` | Moves axis A forward D mm and back (default 1 mm), after asking |
+| `check_pin.g` | Moves the pin (axis A) D mm down and back (default 1 mm), after asking |
+| `check_drum.g` | Turns the drum (axis U) C pockets on, K pockets in the drum (default 1 of 16), after asking, with the pin at ready |
 | `check_probe.g` | Lowers at most D mm until the float trips, reports the height, goes back up, after asking |
 
 `count.g` and `log.csv` are written on the printer. `log.csv` gets one line per insert:
-index, key, X, Y, surface minus z_top, waits, proud, and done, rehearsed or skipped.
+index, key, X, Y, surface minus z_top, waits, proud, and done, rehearsed, dry run or
+skipped.
 
 ## When something fails
 
-The spec stops an insert in place, throat to standby, with a message. In RepRapFirmware,
+The spec stops an insert in place, the pin raised to ready and its heater to standby,
+with a message. In RepRapFirmware,
 `abort` would end the print, and after a pause and resume the print's own moves would
 run on with the tool where it stopped, perhaps touching the part. So `fail.g` stays in
 place and asks:
 
 - **Go on**: the rest of that insert (or block) does nothing, the tool lifts straight up
-  to the block's safe height, and the throat heats again for the next insert.
-- **Stop the print**: the throat and the print tool's heater are turned off and the
+  to the block's safe height, and the pin heats again for the next insert.
+- **Stop the print**: the pin heater and the print tool's heater are turned off and the
   print ends with `abort`. Check the bed and the part yourself.
 
-A stopped insert is not counted out of the magazine, since it may have gone into the
-part or stayed in the tube: look, and set the count with `refill.g` before going on.
+Once the feed has started, the station pocket counts as used even if the insert is then
+stopped: the drum turns on to the next pocket and the count drops by one. The stopped
+insert may be in the part, in the tube or on the pin: look before going on. A feed that
+the float stops a few millimetres in means the pilot met the web between pockets (a
+missed index) or a jam in the tube: check the drum's homing and steps per degree.
 An insert that stays proud by more than flush_tol warns, or with on_proud `pause` asks
-the same question. The magazine running short asks for a refill: answer Refilled and
+the same question. The drum running short asks for a refill: answer Refilled and
 type how many are loaded.
 
 ## Bring-up, one step at a time
@@ -97,9 +109,12 @@ emergency stop. Note what you see in `docs/manual-test.md`, check H.
 1. **Install and restart** as above. The console says `heatset: ready`.
 2. **The float.** `M98 P"heatset/check_float.g"`: it must read open, then trip when you
    push it up within 15 seconds. Unplug the float and run it again: it must read tripped.
-3. **The follower.** Home axis A, empty the magazine, then
-   `M98 P"heatset/check_follower.g" D1 V1`: the stack side moves 1 mm toward the mouth and
-   back.
+3. **The pin.** Home axis A, empty the drum, then `M98 P"heatset/check_pin.g" D1 V1`:
+   the pin moves 1 mm down toward the mouth and back.
+   **The drum.** Home axis U, then `M98 P"heatset/check_drum.g" C16 K16`: the drum turns a
+   whole turn, one pocket at a time, and each pocket stops centred over the guide tube.
+   Then `M98 P"heatset/check_pin.g" D20 V2` with an empty pocket over the tube: the pilot
+   goes into the pocket without touching its sides.
 4. **The probe.** Select the heat-set tool (`T3`), put the pad a few mm over a flat plate,
    and run `M98 P"heatset/check_probe.g" D5 V1` a few times: the trip height should repeat
    within a few hundredths of a millimetre.
@@ -114,20 +129,35 @@ emergency stop. Note what you see in `docs/manual-test.md`, check H.
    It is one insert's routine in rehearse mode, its surface 40 mm over the bed. Upload it,
    run `M37 P"air_test.gcode"` first (simulation: the macros run, nothing moves, errors
    show in the console), then print it with the bed clear: the tool change and every move
-   of the routine, no heat, no follower move, `rehearsed` in `/sys/heatset/log.csv`. Pick X
-   and Y so that X - pad_dx is on the bed too.
-6. **A coupon, rehearse mode.** Slice `models/heatset_bringup_coupon.3mf` with the profile
+   of the routine, no heat, no pin or drum move, `rehearsed` in `/sys/heatset/log.csv`.
+   Pick X and Y so that X - pad_dx is on the bed too.
+6. **The dry run.** The same air test with the pin and the drum moving, cold:
+
+   ```bash
+   uv run python -m heatsetcore.bringup --x 150 --y 150 --z 40 --count 16 --mode dry \
+       --settings nut_settings.json --out dry_run.gcode
+   ```
+
+   Sixteen routines 10 mm apart along X: each feeds the pin through the station pocket and
+   down the tube, withdraws it and turns the drum on one pocket, so a printed drum runs a
+   whole turn. Run `refill.g` with C16 first, since the count drops by one per pocket.
+   The feed pushes any loaded insert out of the tube: start with an empty drum, then load
+   inserts with a tray under the tool to watch them come out. `dry run` in the log.
+7. **A coupon, rehearse mode.** Slice `models/heatset_bringup_coupon.3mf` with the profile
    in Rehearse mode (`models/README.md`) and print it: the routine runs above the coupon's
    hole, the pad never closer than probe_start.
-7. **Measure every TBD** in the Machine settings tab, as the spec's table says, then normal
+8. **Measure every TBD** in the Machine settings tab, as the spec's table says, then normal
    mode with one insert in the bring-up coupon.
 
 `tests/test_rrf_macros.py` already runs these macros on the plugin's G-code in a stand-in
-for RepRapFirmware (`tests/rrf_sim.py`): a normal print, rehearse mode and every failure
-path. What only the printer can show, so check it along the way:
+for RepRapFirmware (`tests/rrf_sim.py`): a normal print, rehearse and dry mode, a hand-fed
+tool and every failure path. What only the printer can show, so check it along the way:
 
 - `G38.3 K<n> A... F...` stops on axis A when the float trips, as it does on Z;
-- the unsheath moves Z and A at the same speed (`F` is V × 60 × √2 for a linear A);
+- the drum on axis U turns 360 / pockets degrees per index and keeps its place over a
+  whole print (no lost steps);
+- withdrawing the pin leaves the insert in the part, at withdraw_speed;
+- the O-ring lets the pin push the insert out of its pocket without tripping the float;
 - an object cancelled in Duet Web Control skips its inserts (`insert_start.g` matches the
   object name the G-code passes in `O`);
 - the dialogs show in Duet Web Control or on the PanelDue, and the print waits for them;

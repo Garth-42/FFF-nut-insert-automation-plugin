@@ -9,10 +9,11 @@ G0 Z14.800 F300
 M98 P"heatset/probe.g" V2.0
 M98 P"heatset/z.g" H3.000 V5.0
 G0 X120.000 Y80.000 F1800
-M98 P"heatset/z.g" H0.800 V5.0
-M98 P"heatset/push.g" D5.400 V0.5 W2.0 C3
-M98 P"heatset/unsheath.g" D0.300 V1.0
-M98 P"heatset/retract.g" D0.300 V2.0
+M98 P"heatset/z.g" H2.000 V5.0
+M98 P"heatset/feed.g" D22.500 V5.0 W2.0
+M98 P"heatset/push.g" D4.900 V0.5 W2.0 C3
+M98 P"heatset/withdraw.g" V2.0
+M98 P"heatset/index.g"
 M98 P"heatset/z.g" H2.600 V5.0
 G0 X100.000 Y80.000 F1800
 M98 P"heatset/press.g" V1.0 W3.0 U0.100 L0.300

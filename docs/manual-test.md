@@ -127,9 +127,11 @@ included, so expect to add it again after installing a newer wheel.
 
 - [ ] **H, Heat-set bring-up on RepRapFirmware** (milestone 8). Install `macros/heatset/`
   and work through its README's "Bring-up, one step at a time": `check_float.g`,
-  `check_follower.g`, `check_probe.g`, the air test from `heatsetcore.bringup` (with
-  `M37` first), then check G's file in rehearse mode. Expect no heat, no follower move, the
-  pad never closer than probe_start to the coupon, and `rehearsed` lines in
+  `check_pin.g`, `check_drum.g`, `check_probe.g`, the air test from `heatsetcore.bringup`
+  (with `M37` first), the dry air test (`--mode dry --count 16`, an empty drum, then loaded
+  over a tray), then check G's file in rehearse mode. Expect no heat and no pin or drum move
+  in rehearse, every pocket centred over the tube and every feed clean in the dry run, the
+  pad never closer than probe_start to the coupon, and `rehearsed` or `dry run` lines in
   `/sys/heatset/log.csv`. Note each step's result here, and the README's list of what only
   the printer can show.
 
@@ -137,8 +139,8 @@ included, so expect to add it again after installing a newer wheel.
 
 - [ ] **I, Heat-set bring-up on Klipper** (wheel 0.4.0, if the tool goes on a Klipper
   printer). Install `firmware/klipper/` and work through its README's "Bring-up, one step at
-  a time": `HEATSET_CHECK_FLOAT`, `HEATSET_CHECK_FOLLOWER`, `PROBE` by hand, the air test with
-  `--firmware klipper`, then the bring-up coupon in rehearse mode. Note each step's result.
+  a time": `HEATSET_CHECK_FLOAT`, `HEATSET_CHECK_PIN`, `HEATSET_CHECK_DRUM`, `PROBE` by hand, the air
+  test and the dry air test with `--firmware klipper`, then the bring-up coupon in rehearse mode. Note each step's result.
 
   Result:
 

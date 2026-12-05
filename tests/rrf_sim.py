@@ -6,7 +6,8 @@ blocks by indentation, `var` scoped to its block, `global` declared once, `set`,
 `elif`, `else`, `while` with `iterations`, `break` and `continue`, `abort` ending the
 print, `echo` to the console or a file; expressions with RRF's precedence (`&&` and `||`
 bind alike, `^` below them), `#` length, `exists()`, `fileexists()`; M98 with parameters,
-M99, G0/G1 within the axis limits, G4, G90/G91, G38.3 on Z or A, M400, M568,
+M99, G0/G1 within the axis limits (X, Y, Z, the pin A and the drum U), G4, G90/G91, G38.3
+on Z or A, M400, M568,
 T T{n} and T-1, M291 message boxes answered from a script. The float probe, the throat
 heater and the part under the pad are models the test sets. Not RepRapFirmware: anything
 else is an error here, so a macro that strays past this subset fails its test.
@@ -212,7 +213,8 @@ class Move:
 
 @dataclass
 class Float:
-    """The float: what the pad lands on, and how the insert resists the push."""
+    """The float: what the pad lands on, and where the pin meets resistance: in the push,
+    the insert going into the hole; in the feed, a missed index or a jam."""
 
     pad_drop: float = 0.4
     overtravel: float = 0.0
@@ -220,7 +222,7 @@ class Float:
     pad_dy: float = 0.0
     surface: object = None          # f(x, y, n): height the pad lands on, n = Z probes so far
     stuck: bool = False             # reads tripped whatever happens
-    resist_at: float | None = None  # A position at which the insert starts to resist
+    resist_at: float | None = None  # A position at which the pin starts to meet resistance
     soften_waits: int = 0           # waits (G4) after which it gives way
     tripped: bool = False
 
@@ -239,8 +241,8 @@ class RRF:
             self.fs[SYS + "heatset/" + path.name] = path.read_text()
         self.axes = [{"letter": c, "min": lo, "max": hi, "homed": True}
                      for c, lo, hi in (("X", 0.0, 300.0), ("Y", 0.0, 300.0), ("Z", 0.0, 250.0),
-                                       ("A", 0.0, 200.0))]
-        self.pos = {"X": 0.0, "Y": 0.0, "Z": 30.0, "A": 0.0}
+                                       ("A", 0.0, 30.0), ("U", -1e5, 1e5))]
+        self.pos = {"X": 0.0, "Y": 0.0, "Z": 30.0, "A": 0.0, "U": 0.0}
         self.absolute = True
         self.feed = 3000.0
         self.heaters = {0: self._heater(), 1: self._heater(), 2: self._heater()}
@@ -661,7 +663,7 @@ class RRF:
 
     def _g1(self, words: dict) -> None:
         target = {}
-        for axis in "XYZA":
+        for axis in "XYZAU":
             if axis in words:
                 value = words[axis] if self.absolute else self.pos[axis] + words[axis]
                 spec = next(a for a in self.axes if a["letter"] == axis)
@@ -674,6 +676,8 @@ class RRF:
             self.feed = words["F"]
         if "Z" in target and target["Z"] > self.pos["Z"] + 1e-9:
             self.float.tripped = False             # lifting lets the float go
+        if "A" in target and target["A"] < self.pos["A"] - 1e-9:
+            self.float.tripped = False             # so does raising the pin
         self._move(target)
 
     def _move(self, target: dict) -> None:

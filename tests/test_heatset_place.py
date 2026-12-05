@@ -57,7 +57,7 @@ def test_p1_after_layer_on_the_rrf_variant():
     result = place.place(sample_text(), [insert()], measured(), version="0.2.6")
     assert result.status == "success", result.message
     out = lines(result)
-    head = out.index('; HEATSET profile "Concept D" heatsetcore 0.2.6')
+    head = out.index('; HEATSET profile "Concept I" heatsetcore 0.2.6')
     first_label = next(i for i, x in enumerate(out) if x.startswith("; printing object"))
     assert head < first_label
     assert out[first_label - 1] == 'M98 P"heatset/require.g" K"M3x5.7" C1 S235'
@@ -124,7 +124,7 @@ def test_p5_no_labels_block_before_the_next_layer():
     out = lines(result)
     end = out.index('M98 P"heatset/end.g"')
     assert out[end + 1] == "G1 Z6.200 F600"
-    assert out.index('; HEATSET profile "Concept D" heatsetcore ') < out.index("G1 Z0.200 F600")
+    assert out.index('; HEATSET profile "Concept I" heatsetcore ') < out.index("G1 Z0.200 F600")
 
 
 def test_p7_plastic_in_the_hole_stops_the_insert():
@@ -138,8 +138,9 @@ def test_p7_plastic_in_the_hole_stops_the_insert():
 
 
 def test_p8_keep_out_at_the_end_of_the_print():
-    """A ring 20 mm away in +X, where the pad sits during the push, rises above the surface."""
-    text = gcode_ring(centre=[CENTRE, (CENTRE[0] + 20, CENTRE[1])], roof_z=None, top_z=7.4)
+    """A ring 20 mm away in +X, where the pad sits during the push, rises 2 mm above the
+    surface, past the pad face's h - p = 1.6."""
+    text = gcode_ring(centre=[CENTRE, (CENTRE[0] + 20, CENTRE[1])], roof_z=None, top_z=8.0)
     hole = ring_insert(*CENTRE)
     late = place.place(text, [hole], measured(insert_temp=230.0, timing="end_of_print"))
     assert late.status == "failure" and late.left_out[0][1] == "E_KEEP_OUT"
@@ -278,7 +279,8 @@ def test_p14_klipper_lines_go_where_the_rrf_lines_go(case):
     out = lines(klipper)
     assert sum(x.startswith("HEATSET_CONFIG KEY=M3x5.7 TOOL=3") for x in out) == 1
     assert sum(x.startswith("HEATSET_PREHEAT TEMP=") for x in out) == 1
-    assert sum(x == "_HS_PUSH_TICK" for x in out) == 26
+    assert sum(x == "_HS_PUSH_TICK" for x in out) == 24
+    assert sum(x == "_HS_FEED_TICK" for x in out) == 45
     assert not any("M98 " in x for x in out[at_klipper[0][0]:])
 
 

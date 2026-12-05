@@ -49,7 +49,7 @@ def test_an_insert_from_detection_gets_its_header_and_block():
     assert result.status == "success", result.message
     assert result.message == "1 heat-set insert(s) in 1 block(s)."
     out = result.text.splitlines()
-    assert '; HEATSET profile "Concept D" heatsetcore 0.3.0' in out
+    assert '; HEATSET profile "Concept I" heatsetcore 0.3.0' in out
     assert "; insert_temp_used = 225 (print temperature 210 C + 15 C)" in out
     assert (result.temperature, result.temperature_source) == (
         225.0, "print temperature 210 °C + 15 °C")
