@@ -5,8 +5,9 @@ The settings are one JSON document (see docs/SPEC.md, "data contracts").
 is wrong with one, and `parse()` turns a valid one into typed objects.
 
 Schema 2 adds the "heatset" section: one profile per heat-set tool (heatsetcore.profile).
-`migrate()` upgrades a schema-1 document and must run before `validate()` on anything
-saved, so a tuned nut library is never replaced by the defaults.
+Schema 3 changes those profiles from concept D (follower and unsheath) to concept I (the
+raised revolver). `migrate()` upgrades an older document and must run before `validate()`
+on anything saved, so a tuned nut library is never replaced by the defaults.
 """
 
 from __future__ import annotations
@@ -19,7 +20,7 @@ from heatsetcore import profile as heatset_profile
 
 from .gcode import templates
 
-SCHEMA = 2
+SCHEMA = 3
 FIRMWARES = ("klipper", "reprapfirmware", "marlin")
 KEY_PATTERN = re.compile(r"^[A-Za-z0-9]+(_[A-Za-z0-9]+)*$")
 
@@ -67,13 +68,21 @@ def default_config() -> dict:
 
 
 def migrate(config):
-    """The settings as schema 2. A schema-1 document gains the default heat-set section and
-    keeps everything else. Anything else is returned unchanged, for validate() to judge.
-    The argument is never modified."""
-    if isinstance(config, dict) and config.get("schema") == 1:
-        config = copy.deepcopy(config)
-        config["schema"] = SCHEMA
+    """The settings as schema 3. A schema-1 document gains the default heat-set section; a
+    schema-2 document's heat-set profiles become concept I's (heatsetcore.profile.
+    migrate_profile). Everything else is kept. Anything else is returned unchanged, for
+    validate() to judge. The argument is never modified."""
+    if not isinstance(config, dict) or config.get("schema") not in (1, 2):
+        return config
+    config = copy.deepcopy(config)
+    if config["schema"] == 1:
         config.setdefault("heatset", heatset_profile.default_section())
+    else:
+        section = config.get("heatset")
+        if isinstance(section, dict) and isinstance(section.get("profiles"), list):
+            section["profiles"] = [heatset_profile.migrate_profile(p)
+                                   for p in section["profiles"]]
+    config["schema"] = SCHEMA
     return config
 
 

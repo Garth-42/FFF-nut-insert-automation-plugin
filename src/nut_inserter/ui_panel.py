@@ -195,7 +195,8 @@ Import, then Save.</p>
   var HEATSET_FIELDS = [
     [null, 'Mode'],
     ['mode', 'Mode', 'select', [['normal', 'Normal'],
-      ['rehearse', 'Rehearse: no heat, no contact, every move raised']]],
+      ['rehearse', 'Rehearse: no heat, no contact, every move raised'],
+      ['dry', 'Dry run: as rehearse, but the pin and drum move']]],
     ['rehearse_lift', 'Rehearse lift', 'num', 'mm'],
     [null, 'When'],
     ['timing', 'Insert', 'select', [['after_layer', 'After the layer that prints the hole rim'],
@@ -210,7 +211,8 @@ Import, then Save.</p>
     [null, 'Process'],
     ['proud_after_hot', 'Proud after the hot push (g)', 'num', 'mm'],
     ['mouth_gap', 'Mouth above the surface in the push (h)', 'num', 'mm'],
-    ['follower_retract', 'Follower back-off after each insert (r)', 'num', 'mm'],
+    ['seat_gap', 'Feed stops the insert this far above the surface (c)', 'num', 'mm'],
+    ['seat_dwell', 'Heat on the pin before the push', 'num', 's'],
     ['resist_wait', 'Wait when the insert resists', 'num', 's'],
     ['resist_retries', 'Waits before aborting', 'int', ''],
     ['press_dwell', 'Hold after the press', 'num', 's'],
@@ -234,28 +236,36 @@ Import, then Save.</p>
     ['tool', 'Tool number', 'int', 'T'],
     ['firmware', 'Firmware', 'select', [['reprapfirmware', 'RepRapFirmware'],
       ['klipper', 'Klipper']]],
-    ['magazine_capacity', 'Magazine capacity', 'int', 'inserts'],
+    ['supply', 'Inserts come from', 'select', [['drum', 'The drum'],
+      ['hand', 'Loaded by hand, one per insert (prototypes)']]],
+    ['drum_index', 'The drum turns', 'select', [['hand', 'By hand, one detent click at a prompt'],
+      ['motor', 'By its own stepper']]],
+    ['magazine_capacity', 'Pockets in the drum', 'int', 'inserts'],
     [null, 'Insert'],
     ['insert_key', 'Key (bodies named HEATSET_<key>)', 'text'],
     ['insert_length', 'Insert length (Li)', 'num', 'mm'],
     ['insert_od', 'Insert diameter across the knurls', 'num', 'mm'],
-    ['rest_recess', 'Rest recess above the mouth (e)', 'num', 'mm'],
     [null, 'Measured on the tool'],
+    ['pin_ready', 'Pin shoulder above the mouth when ready (R)', 'num', 'mm'],
+    ['pilot_length', 'Pilot below the pin shoulder', 'num', 'mm'],
+    ['drum_top', 'Drum top above the mouth', 'num', 'mm'],
+    ['pin_reach', 'Pin shoulder reach below the mouth', 'num', 'mm'],
     ['pad_dx', 'Pad offset X, pad minus mouth', 'num', 'mm'],
     ['pad_dy', 'Pad offset Y, pad minus mouth', 'num', 'mm'],
     ['pad_drop', 'Pad face below the mouth (p)', 'num', 'mm'],
     ['pad_d', 'Pad face diameter', 'num', 'mm'],
-    ['tube_od', 'Tube tip diameter', 'num', 'mm'],
-    ['block_r', 'Heater block radius around the mouth', 'num', 'mm'],
-    ['block_clearance', 'Heater block underside above the mouth', 'num', 'mm'],
+    ['tube_od', 'Guide tube outside diameter', 'num', 'mm'],
+    ['body_r', 'Drum and floor plate radius around the mouth', 'num', 'mm'],
+    ['body_clearance', 'Floor plate underside above the mouth', 'num', 'mm'],
     ['trip_overtravel', 'Trip overtravel (δ)', 'num', 'mm'],
     ['float_travel', 'Float lift left after the trip', 'num', 'mm'],
     ['trip_force', 'Trip force', 'num', 'g'],
     [null, 'Motion'],
-    ['push_step', 'Push step between float checks', 'num', 'mm'],
+    ['feed_step', 'Feed step between float checks (Klipper)', 'num', 'mm'],
+    ['feed_speed', 'Feed speed, down the guide tube', 'num', 'mm/s'],
+    ['push_step', 'Push step between float checks (Klipper)', 'num', 'mm'],
     ['push_speed', 'Push speed', 'num', 'mm/s'],
-    ['unsheath_speed', 'Unsheath speed', 'num', 'mm/s'],
-    ['retract_speed', 'Follower back-off speed', 'num', 'mm/s'],
+    ['withdraw_speed', 'Pin withdraw speed', 'num', 'mm/s'],
     ['probe_start', 'Probing starts above the surface', 'num', 'mm'],
     ['probe_speed', 'Probe speed', 'num', 'mm/s'],
     ['press_speed', 'Press speed', 'num', 'mm/s'],
@@ -267,9 +277,11 @@ Import, then Save.</p>
     ['z_travel_speed', 'Z speed between inserts', 'num', 'mm/s'],
     ['z_local_speed', 'Z speed near a hole', 'num', 'mm/s']
   ];
-  var DERIVED = [['L', 'Unsheath lift and follower feed (L = g − h)', 'mm'],
-    ['push', 'Follower travel in the hot push (h + e + Li − g)', 'mm'],
-    ['ticks', 'Float checks in the push, at most', ''],
+  var DERIVED = [['feed', 'Pin travel in the feed (R − Li + h − c)', 'mm'],
+    ['push', 'Pin travel in the hot push (Li − g + c)', 'mm'],
+    ['stroke', 'Pin stroke, ready to pressed (R + h − g)', 'mm'],
+    ['feed_ticks', 'Float checks in the feed (Klipper)', ''],
+    ['ticks', 'Float checks in the push, at most (Klipper)', ''],
     ['pad_face_in_push', 'Pad face above the surface in the push (h − p)', 'mm'],
     ['mouth_in_press', 'Mouth above the surface in the press (p)', 'mm']];
   var profileIndex = 0;   // the heat-set profile being edited
@@ -467,7 +479,7 @@ Import, then Save.</p>
 
   function renderTbd() {
     var p = currentProfile();
-    var open = !!(p && p.tbd && p.tbd.length && p.mode !== 'rehearse');
+    var open = !!(p && p.tbd && p.tbd.length && p.mode === 'normal');
     document.querySelectorAll('.tbd').forEach(function (box) {
       box.classList.toggle('hidden', !open);
       box.textContent = open ? 'Not measured yet: ' + p.tbd.join(', ') + '. In normal mode ' +

@@ -3,7 +3,8 @@
 ;   M98 P"heatset/require.g" K"<insert_key>" C<total_inserts> S<insert_temp>
 ;
 ; Before the first layer: the right key, the insert temperature within the limit, the
-; follower homed, and enough inserts in the magazine (heatset/stock.g asks for a refill).
+; pin (axis A) homed, and for a drum-fed tool the drum (axis U) homed and holding enough
+; inserts (heatset/stock.g asks for a fresh drum).
 
 if !global.hs_configured
   abort "heatset/require.g: heatset/config.g has not run"
@@ -16,8 +17,11 @@ if param.C < 1
 
 set global.hs_temp = param.S
 set global.hs_left = param.C
-if global.hs_mode == "normal"
+if global.hs_mode != "rehearse"
   if !move.axes[global.hs_a].homed
-    abort "heatset/require.g: home the follower (axis A) before printing"
+    abort "heatset/require.g: home the pin (axis A) before printing"
+  if global.hs_supply == "drum" && global.hs_turn == "motor"
+    if !move.axes[global.hs_u].homed
+      abort "heatset/require.g: home the drum (axis U) before printing"
   M98 P"heatset/stock.g" C{param.C} L2
 echo "heatset: the print has " ^ param.C ^ " insert(s), at " ^ param.S ^ " C"

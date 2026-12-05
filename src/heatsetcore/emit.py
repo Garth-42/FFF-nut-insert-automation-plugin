@@ -3,13 +3,14 @@
 docs/HEATSET_GCODE_SPEC.md, "Emitted G-code". RepRapFirmware came first, as
 docs/heatset-plan.md ("RepRapFirmware design") sets out and Garth approved on 24 Nov 2026:
 each spec command is a macro call, M98 P"heatset/<name>.g", with single-letter parameters
-that avoid G, M, N, T, P (the spec's rule), R (M98's own) and A (the follower axis). The
-hot push is one call: the macro loops on the float itself, so nothing is unrolled. Speeds
-keep the spec's mm/s under V, apart from RRF's F in mm/min.
+that avoid G, M, N, T, P (the spec's rule), R (M98's own) and A (the pin axis). The feed and
+the hot push are one call each: the macros watch the float themselves, so nothing is
+unrolled. Speeds keep the spec's mm/s under V, apart from RRF's F in mm/min.
 
 Klipper uses the spec's own templates ("Klipper templates"): the commands of
-firmware/klipper/heatset_macros.cfg with KEY=VALUE parameters, and the push unrolled into
-one _HS_PUSH_TICK line per tick, since a Klipper macro cannot loop on a sensor.
+firmware/klipper/heatset_macros.cfg with KEY=VALUE parameters, and the feed and the push
+unrolled into one _HS_FEED_TICK or _HS_PUSH_TICK line per tick, since a Klipper macro
+cannot loop on a sensor.
 
 Number formats are the spec's: X, Y, Z and other lengths with 3 decimals, F as a whole
 number in mm/min, speeds (mm/s) and times (s) with 1 decimal; never exponent form, never
@@ -131,7 +132,9 @@ def _rrf_config(p: dict, total: int, temp: float) -> list[str]:
         _call("config", key, f"H{p['tool']}", "D" + length(p["pad_drop"]),
               "O" + length(p["trip_overtravel"]), "U" + length(p["surface_tol"]),
               "W" + temperature(p["temp_window"]), "Q" + quoted(p["on_proud"]),
-              "B" + quoted(p["mode"]), "L" + length(p["rehearse_lift"])),
+              "B" + quoted(p["mode"]), "L" + length(p["rehearse_lift"]),
+              "S" + quoted(p["supply"]), f"C{p['magazine_capacity']}",
+              "J" + quoted(p["drum_index"])),
         _call("require", key, f"C{total}", "S" + temperature(temp)),
     ]
 
@@ -163,19 +166,20 @@ def _rrf_block(p: dict, block: Block, temp: float) -> list[str]:
             _call("z", "H" + length(p["local_clear"]), z_local),                   # 5 line up
             f"G0 X{length(ins.x)} Y{length(ins.y)} F{feed(p['xy_local_speed'])}",
             _call("z", "H" + length(p["mouth_gap"]), z_local),
-            _call("push", "D" + length(d["push"]), "V" + tenth(p["push_speed"]),   # 6 hot push
+            _call("feed", "D" + length(d["feed"]), "V" + tenth(p["feed_speed"]),     # 6 feed
+                  "W" + tenth(p["seat_dwell"])),
+            _call("push", "D" + length(d["push"]), "V" + tenth(p["push_speed"]),   # 7 hot push
                   "W" + tenth(p["resist_wait"]), f"C{p['resist_retries']}"),
+            _call("withdraw", "V" + tenth(p["withdraw_speed"])),                  # 8 withdraw
         ]
-        if d["L"] > EPS:                                                           # 7 unsheath
-            out.append(_call("unsheath", "D" + length(d["L"]), "V" + tenth(p["unsheath_speed"])))
+        if p["supply"] == "drum":                                                  # 9 index
+            out.append(_call("index"))
         out += [
-            _call("retract", "D" + length(p["follower_retract"]),                 # 8 retract
-                  "V" + tenth(p["retract_speed"])),
-            _call("z", "H" + length(m.lift_height), z_local),                      # 9 lift, swap
+            _call("z", "H" + length(m.lift_height), z_local),                      # 10 lift, swap
             f"{pad_over_hole} F{feed(p['xy_local_speed'])}",
             _call("press", "V" + tenth(p["press_speed"]), "W" + tenth(p["press_dwell"]),
-                  "U" + length(p["flush_tol"]), "L" + length(p["press_guard"])),  # 10 press
-            _call("z", "H" + length(p["local_clear"]), z_local),                   # 11 finish
+                  "U" + length(p["flush_tol"]), "L" + length(p["press_guard"])),  # 11 press
+            _call("z", "H" + length(p["local_clear"]), z_local),                   # 12 finish
             _call("insert_done"),
         ]
     out.append(_call("end"))
@@ -193,7 +197,8 @@ def _klipper_config(p: dict, total: int, temp: float) -> list[str]:
         f"HEATSET_CONFIG KEY={key} TOOL={p['tool']} PAD_DROP={length(p['pad_drop'])} "
         f"TRIP_OVERTRAVEL={length(p['trip_overtravel'])} SURFACE_TOL={length(p['surface_tol'])} "
         f"TEMP_WINDOW={temperature(p['temp_window'])} ON_PROUD={p['on_proud']} "
-        f"MODE={p['mode']} REHEARSE_LIFT={length(p['rehearse_lift'])}",
+        f"MODE={p['mode']} REHEARSE_LIFT={length(p['rehearse_lift'])} SUPPLY={p['supply']} "
+        f"POCKETS={p['magazine_capacity']} INDEX={p['drum_index']}",
         f"HEATSET_REQUIRE KEY={key} COUNT={total} TEMP={temperature(temp)}",
     ]
 
@@ -225,23 +230,25 @@ def _klipper_block(p: dict, block: Block, temp: float) -> list[str]:
             f"HEATSET_Z HEIGHT={length(p['local_clear'])} {z_local}",               # 5 line up
             f"G0 X{length(ins.x)} Y{length(ins.y)} F{feed(p['xy_local_speed'])}",
             f"HEATSET_Z HEIGHT={length(p['mouth_gap'])} {z_local}",
-            f"_HS_PUSH_START TOTAL={length(d['push'])} STEP={length(p['push_step'])} "  # 6 push
+            f"_HS_FEED_START TOTAL={length(d['feed'])} STEP={length(p['feed_step'])} "  # 6 feed
+            f"SPEED={tenth(p['feed_speed'])}",
+            *["_HS_FEED_TICK"] * d["feed_ticks"],
+            f"_HS_FEED_END DWELL={tenth(p['seat_dwell'])}",
+            f"_HS_PUSH_START TOTAL={length(d['push'])} STEP={length(p['push_step'])} "  # 7 push
             f"SPEED={tenth(p['push_speed'])} WAIT={tenth(p['resist_wait'])} "
             f"MAXWAITS={p['resist_retries']}",
             *["_HS_PUSH_TICK"] * d["ticks"],
             "_HS_PUSH_END",
+            f"HEATSET_WITHDRAW SPEED={tenth(p['withdraw_speed'])}",                 # 8 withdraw
         ]
-        if d["L"] > EPS:                                                           # 7 unsheath
-            out.append(f"HEATSET_UNSHEATH DIST={length(d['L'])} "
-                       f"SPEED={tenth(p['unsheath_speed'])}")
+        if p["supply"] == "drum":                                                  # 9 index
+            out.append("HEATSET_INDEX")
         out += [
-            f"HEATSET_RETRACT DIST={length(p['follower_retract'])} "                # 8 retract
-            f"SPEED={tenth(p['retract_speed'])}",
-            f"HEATSET_Z HEIGHT={length(m.lift_height)} {z_local}",                  # 9 lift, swap
+            f"HEATSET_Z HEIGHT={length(m.lift_height)} {z_local}",                  # 10 lift, swap
             f"{pad_over_hole} F{feed(p['xy_local_speed'])}",
             f"HEATSET_PRESS SPEED={tenth(p['press_speed'])} DWELL={tenth(p['press_dwell'])} "
-            f"TOL={length(p['flush_tol'])} GUARD={length(p['press_guard'])}",       # 10 press
-            f"HEATSET_Z HEIGHT={length(p['local_clear'])} {z_local}",               # 11 finish
+            f"TOL={length(p['flush_tol'])} GUARD={length(p['press_guard'])}",       # 11 press
+            f"HEATSET_Z HEIGHT={length(p['local_clear'])} {z_local}",               # 12 finish
             "HEATSET_INSERT_DONE",
         ]
     out.append("HEATSET_END")

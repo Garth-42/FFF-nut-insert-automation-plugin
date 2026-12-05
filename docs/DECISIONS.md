@@ -478,3 +478,51 @@ Each entry says what differs from the spec and why. Newest last.
       and a surface off by more than `surface_tol`, but the move runs until the float trips
       or Z reaches `position_min`. That is the spec's phase 1; the Python extra stays under
       Later.
+
+## Concept I: the raised revolver, with its own index stepper (5 Dec 2026)
+
+54. **The heat-set spec, profile, emitters and macros move from concept D to concept I.**
+    - **Why.** Garth chose concept I and plans prototypes first: a printed drum and its
+      index stepper run dry, then a version that heats and presses. So the index is a
+      separate stepper, not a ratchet: the indexing can be built and tested apart from the
+      rest of the tool. A ratchet stays a later option (`docs/heatset-plan.md`, Later).
+    - **The cycle.** Concept D's hot push, unsheath and follower retract become a feed (pin
+      from ready, through the station pocket and down the tube, float must stay open), a
+      seat dwell, the hot push, a withdraw to ready and an index. Derived values: feed =
+      R - (Li - h + c), push = Li - g + c, stroke = R + h - g. Rule 10 checks that the pin
+      fits the tool. The spec is rewritten (`docs/HEATSET_GCODE_SPEC.md`), with both
+      firmwares' templates and the golden files as worked examples.
+    - **Axes.** The pin is axis A, A0 at ready, +A down. The drum is axis U in RepRapFirmware
+      (rotational, degrees) and `[manual_stepper hs_drum]` in Klipper; HEATSET_INDEX sets its
+      position to 0 before each move so it never grows. The G-code passes the pocket count
+      (`C` / `POCKETS`) and never a drum angle; firmware turns 360 / pockets, forward only.
+    - **When a pocket counts as used.** From the start of the feed, even if the insert is then
+      stopped: the pin has pushed it out of its pocket, so the drum turns on and the count
+      drops by one. Every stop raises the pin to ready before the tool lifts.
+    - **Dry mode and hand supply**, for the prototypes. Dry runs the pin and drum cold with no
+      probe or contact, counts pockets and logs `dry run`. Hand supply prompts for one insert
+      per insert and never indexes; rule 9 does not apply to it. `heatsetcore.bringup` takes
+      `--mode dry`, `--count` and `--supply`, so a dry air test turns a drum a whole turn.
+    - **Settings schema 3.** `migrate_profile` keeps what still applies, drops the concept D
+      values, resets `mouth_gap` (0.8 to 2.0), `tube_od` and `magazine_capacity` (to 16) and
+      marks the new hardware values TBD. A profile named "Concept D" is renamed "Concept I".
+    - **Klipper state.** The routine stage is a number (1 feed, 2 push) in `_HS_STATE`: a
+      string set through `_HS_SET` would need two layers of quoting, as Klipper parses the
+      outer `_HS_SET` line and the `SET_GCODE_VARIABLE` it renders with shlex.
+    - **Open**, in the spec: proving an insert is on the pin; a whole-tool float or a
+      pin-carriage spring with an optical sensor (the CAD thread); the O-ring's push-out
+      force against trip_force; withdraw speed; homing order. Nothing here has run on a
+      printer; the stand-ins in `tests/` are written from the firmware documentation.
+
+55. **The first drum turns by hand; the index stepper is optional.** Garth's next step is a
+    drum on a spring ball detent, turned by hand, before any index motor. A profile value,
+    `drum_index`, says how the drum turns: `hand` (the default) or `motor`. It reaches
+    firmware as `J"<index>"` (RepRapFirmware; `J` because `I` is the insert number's letter
+    in insert_start.g) and `INDEX=` (Klipper). With `hand`, the index step asks for one click
+    forward after each insert's withdraw: an `M291` with Turned or Stop the print in
+    RepRapFirmware, a pause in Klipper. No axis U or `[manual_stepper hs_drum]` is needed,
+    and the require step does not check the drum is homed. The G-code is the same for both
+    kinds apart from the header, so moving to a motor later is a profile change. Stopping the
+    print at the RepRapFirmware drum prompt counts the used pocket first, and says to turn
+    the drum before the next print. `heatsetcore.bringup` takes `--index`. The motor index,
+    its checks (`check_drum.g`, `HEATSET_CHECK_DRUM`) and tests all stay.

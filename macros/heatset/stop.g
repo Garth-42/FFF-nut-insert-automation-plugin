@@ -2,7 +2,7 @@
 ;
 ;   M98 P"heatset/stop.g" S"<reason>"
 ;
-; Turns the throat and the print tool's heater off, then ends the print with abort.
+; Turns the pin heater and the print tool's heater off, then ends the print with abort.
 ; The bed and anything else stay as they are.
 
 if global.hs_tool >= 0

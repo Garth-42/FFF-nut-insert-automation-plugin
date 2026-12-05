@@ -239,7 +239,7 @@ def test_unmeasured_profile_refuses_every_insert_in_normal_mode():
                   lib=fresh)
     assert [codes(r) for r in records] == [["E_PROFILE"], ["E_PROFILE"]]
     text = message(records[0], "E_PROFILE")
-    assert "rule 5" in text and "magazine_capacity" in text and "rehearse mode" in text
+    assert "rule 5" in text and "pin_ready" in text and "rehearse or dry mode" in text
     assert records[0].placement is not None               # the hole is still measured
     rehearse = run([hole_block(), insert_body(centre=FLUSH)], lib=measured(
         tbd=["pad_dx"], mode="rehearse"))

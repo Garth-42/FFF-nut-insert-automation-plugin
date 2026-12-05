@@ -2,9 +2,10 @@
 ;
 ;   M98 P"heatset/begin.g" K"<insert_key>" S<insert_temp> Z<z_safe> C<inserts_in_block>
 ;
-; Lifts to Z (never down), remembers the print tool, selects the heat-set tool, waits for
-; the throat (heatset/heat.g) and checks the magazine (heatset/stock.g). In rehearse mode
-; the throat stays off. A print going without inserts skips the block but keeps the
+; Lifts to Z (never down), remembers the print tool, selects the heat-set tool, puts the
+; pin at ready (A0, its pilot just over the drum), waits for the pin heater
+; (heatset/heat.g) and checks the drum (heatset/stock.g). In rehearse mode the heater stays
+; off; in rehearse mode the pin does not move either. A print going without inserts skips the block but keeps the
 ; print tool, so the block's own moves run with it, at the block's heights.
 
 if !global.hs_configured
@@ -36,6 +37,10 @@ else
 T T{global.hs_tool}
 if global.hs_mode != "normal"
   M568 P{global.hs_tool} A0
+if global.hs_mode != "rehearse"
+  M400
+  if move.axes[global.hs_a].userPosition != 0
+    G1 A0 F{global.hs_lift_feed}
 
 M98 P"heatset/heat.g" L1
 M98 P"heatset/stock.g" C{param.C} L1

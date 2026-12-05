@@ -1,8 +1,9 @@
-; heatset/refill.g: tell the macros what the magazine holds, after loading it.
+; heatset/refill.g: tell the macros what the drum holds, after loading or swapping it.
 ;
-;   M98 P"heatset/refill.g" K"M3x5.7" C12
+;   M98 P"heatset/refill.g" K"M3x5.7" C16
 ;
-; K: the insert key loaded, as in the heat-set profile. C: how many inserts.
+; K: the insert key loaded, as in the heat-set profile. C: how many full pockets, counted
+; from the station pocket (the one over the guide tube) on, in the order the drum turns.
 ; Run it from the console. The print G-code never calls it.
 
 if !exists(global.hs_ready)
@@ -15,4 +16,4 @@ if param.C < 0
 set global.hs_loaded_key = param.K
 set global.hs_count = param.C
 M98 P"heatset/save.g"
-echo "heatset: the magazine holds " ^ global.hs_count ^ " " ^ global.hs_loaded_key
+echo "heatset: the drum holds " ^ global.hs_count ^ " " ^ global.hs_loaded_key
