@@ -133,7 +133,8 @@ def _rrf_config(p: dict, total: int, temp: float) -> list[str]:
               "O" + length(p["trip_overtravel"]), "U" + length(p["surface_tol"]),
               "W" + temperature(p["temp_window"]), "Q" + quoted(p["on_proud"]),
               "B" + quoted(p["mode"]), "L" + length(p["rehearse_lift"]),
-              "S" + quoted(p["supply"]), f"C{p['magazine_capacity']}"),
+              "S" + quoted(p["supply"]), f"C{p['magazine_capacity']}",
+              "J" + quoted(p["drum_index"])),
         _call("require", key, f"C{total}", "S" + temperature(temp)),
     ]
 
@@ -197,7 +198,7 @@ def _klipper_config(p: dict, total: int, temp: float) -> list[str]:
         f"TRIP_OVERTRAVEL={length(p['trip_overtravel'])} SURFACE_TOL={length(p['surface_tol'])} "
         f"TEMP_WINDOW={temperature(p['temp_window'])} ON_PROUD={p['on_proud']} "
         f"MODE={p['mode']} REHEARSE_LIFT={length(p['rehearse_lift'])} SUPPLY={p['supply']} "
-        f"POCKETS={p['magazine_capacity']}",
+        f"POCKETS={p['magazine_capacity']} INDEX={p['drum_index']}",
         f"HEATSET_REQUIRE KEY={key} COUNT={total} TEMP={temperature(temp)}",
     ]
 

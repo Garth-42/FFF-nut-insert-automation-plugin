@@ -36,6 +36,7 @@ if !exists(global.hs_ready)
   global hs_mode = "normal"
   global hs_rehearse_lift = 0.0
   global hs_supply = "drum"
+  global hs_turn = "motor"
   global hs_pockets = 16
   global hs_temp = 0.0
   global hs_left = 0

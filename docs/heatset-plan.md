@@ -1,7 +1,7 @@
 # Heat-set inserts: plan
 
-Dec 5, 2026 · revision 7: concept I, the raised revolver, with the drum on its own index
-stepper (DECISIONS.md #54, wheel 0.5.0). Revision 6 (25 Nov) was RepRapFirmware first, after
+Dec 5, 2026 · revision 7: concept I, the raised revolver, its drum turned by hand on a
+detent first and by its own index stepper later (DECISIONS.md #54 and #55, wheel 0.5.0). Revision 6 (25 Nov) was RepRapFirmware first, after
 your answers and `docs/HEATSET_GCODE_SPEC.md`. Built so far: milestone 0 (wheel 0.2.4), the export pop-up
 (0.2.5), milestone 1, the heat-set profile and settings schema 2 (0.2.6), milestones 2
 to 5: the routine math, the RRF emitter with its golden file, placement in a real export,
@@ -23,17 +23,18 @@ rehearse mode first (milestone 8), starting with a real RRF export (manual check
 The tool changed from concept D (a hot throat under a magazine, a follower on axis A, a catch
 and an unsheath) to concept I: a 16-pocket drum, each insert held by an O-ring, and a hot pin
 on a lead screw (axis A) that spears the insert in the station pocket, carries it down the
-guide tube, presses it in and withdraws. The drum turns on its own index stepper (axis U in
-RepRapFirmware, `[manual_stepper hs_drum]` in Klipper), so the indexing can be built and
-tested apart from the rest of the tool; a ratchet driven by the pin stays a possible later
-option. The pocket count is a profile setting (`magazine_capacity`), passed to firmware,
-which indexes by 360 / pockets, always forward, from a homing switch.
+guide tube, presses it in and withdraws. The drum indexes on a spring ball detent, apart from the
+rest of the tool. The first version is turned by hand: after each insert the firmware asks
+for one click (`drum_index: hand`, the default). A later version adds its own index stepper
+(`drum_index: motor`; axis U in RepRapFirmware, `[manual_stepper hs_drum]` in Klipper). A
+ratchet driven by the pin stays a possible later option. The pocket count is a profile setting (`magazine_capacity`), passed to firmware,
+which with a motor indexes by 360 / pockets, always forward, from a homing switch.
 
 For the prototypes before the whole tool:
 
 - **Dry mode** runs the pin and the drum cold, with no probe and no contact.
-  `heatsetcore.bringup --mode dry --count 16` writes an air test that turns a printed drum a
-  whole turn, a feed, withdraw and index per pocket. This is the first piece the bench work
+  `heatsetcore.bringup --mode dry --count 16` writes an air test that takes a printed drum
+  a whole turn, a feed, withdraw and index prompt per pocket. This is the first piece the bench work
   needs.
 - **Hand supply** (`supply: hand`) drops the drum: the firmware asks for one insert in the
   station pocket before each insert and never indexes.
@@ -77,7 +78,7 @@ What changed since revision 1:
 | Temperature | A manual override in the panel (blank: automatic); else the print tool's target temperature in the G-code plus `insert_temp_offset` (+15 °C); else your filament table | Your answers, 24 Nov |
 | Tilted or inverted insert | A warning and no insert command (`W_TILTED`, `W_INVERTED`). A vertical hole in a surface that is not flat is still refused (`E_SURFACE`) | Your answer, 24 Nov |
 | Drum pockets | A profile variable, `magazine_capacity`, 16 by default, passed to firmware. Rule 9 refuses a print with more inserts than the drum holds; a hand-fed tool has no limit | Your answer, 24 Nov; concept I, 5 Dec |
-| Index | A separate stepper turns the drum 360 / pockets, forward only, from a homing switch. A ratchet is a later option | Your plan, 5 Dec |
+| Index | A spring ball detent. First turned by hand at a prompt after each insert; later a separate stepper turns it 360 / pockets, forward only, from a homing switch. A ratchet is a later option | Your plan, 5 Dec |
 | Hold-down warning | Two TBD profile variables: `min_contact_area` (mm²) and `max_height_ratio` (height ÷ √area). Warn when a part fails either | Your answer, 24 Nov |
 | Insert errors | With `on_error: skip` a failing insert is left out and named in a comment, as nuts are. An export with any errors raises a pop-up warning once it finishes, built for nuts in wheel 0.2.5 | Your answer, 24 Nov; DECISIONS.md #41 |
 | Panel layout | A Machine settings tab for the heat-set tool's hardware values, apart from the process settings | Your suggestion, 24 Nov |

@@ -18,10 +18,11 @@ line per command of `docs/HEATSET_GCODE_SPEC.md`. They need RepRapFirmware 3.6 o
    - the pin's lead screw as axis A, **linear** (`M584 A... R0`), with `M92`, `M203` and
      `M208` limits covering its stroke. A0 is ready (the pilot just above the drum) and +A
      moves the pin down toward the mouth. Home it so that A0 is ready (`homea.g`);
-   - the drum's index stepper as axis U, **rotational** (`M584 U... R1`), in degrees, with
-     `M92` steps per degree and a homing switch (`homeu.g`). Home it so that a pocket sits
-     over the guide tube at U0, and always approach that switch from the same direction.
-     Not needed for a hand-fed tool (supply `hand` in the plugin);
+   - only for a drum with its own index stepper (`drum_index: motor` in the plugin): the
+     stepper as axis U, **rotational** (`M584 U... R1`), in degrees, with `M92` steps per
+     degree and a homing switch (`homeu.g`). Home it so that a pocket sits over the guide
+     tube at U0, and always approach that switch from the same direction. A drum turned by
+     hand on its detent (`drum_index: hand`, the default) needs nothing here;
    - the float as a probe (`M558 K<n> P<type> C"<pin>"`, threshold with `G31 K<n> P500`),
      reading triggered when unplugged;
    - `M98 P"heatset/init.g"`.
@@ -30,7 +31,7 @@ line per command of `docs/HEATSET_GCODE_SPEC.md`. They need RepRapFirmware 3.6 o
 5. Load the drum and tell the macros: `M98 P"heatset/refill.g" K"M3x5.7" C16`.
 
 The plugin's Machine settings tab must match: the tool number, firmware RepRapFirmware,
-the supply (drum or hand) and the pockets in the drum.
+the supply (drum or hand), how the drum turns (hand or motor) and the pockets in the drum.
 
 ## What each file does
 
@@ -48,7 +49,7 @@ Called by the print G-code, in this order:
 | `feed.g` | HEATSET_FEED | Drives the pin down from ready, through the station pocket and down the tube, stopping if the float trips (missed index or a jam); then lets the insert seat |
 | `push.g` | HEATSET_PUSH | Drives the hot pin on until the push is done; waits when the insert resists, at most resist_retries times |
 | `withdraw.g` | HEATSET_WITHDRAW | Raises the pin back to ready, out of the insert and clear of the drum |
-| `index.g` | HEATSET_INDEX | Turns the drum one pocket on (360 / pockets on axis U), once the pin is at ready. Drum supply only |
+| `index.g` | HEATSET_INDEX | Once the pin is at ready: asks you to turn the drum one click (hand), or turns axis U 360 / pockets (motor). Drum supply only |
 | `press.g` | HEATSET_PRESS | Presses with the pad until the float trips, dwells, and checks how proud the insert is |
 | `insert_done.g` | HEATSET_INSERT_DONE | Counts the used pocket off the drum and logs the insert |
 | `end.g` | HEATSET_END | Lifts to the safe height and gives the print back to the print tool |
@@ -111,8 +112,9 @@ emergency stop. Note what you see in `docs/manual-test.md`, check H.
    push it up within 15 seconds. Unplug the float and run it again: it must read tripped.
 3. **The pin.** Home axis A, empty the drum, then `M98 P"heatset/check_pin.g" D1 V1`:
    the pin moves 1 mm down toward the mouth and back.
-   **The drum.** Home axis U, then `M98 P"heatset/check_drum.g" C16 K16`: the drum turns a
-   whole turn, one pocket at a time, and each pocket stops centred over the guide tube.
+   **The drum.** Turn it by hand through a whole turn: each detent click must put a pocket
+   centred over the guide tube. With an index stepper, home axis U, then
+   `M98 P"heatset/check_drum.g" C16 K16` does the same turn on the motor.
    Then `M98 P"heatset/check_pin.g" D20 V2` with an empty pocket over the tube: the pilot
    goes into the pocket without touching its sides.
 4. **The probe.** Select the heat-set tool (`T3`), put the pad a few mm over a flat plate,
@@ -139,8 +141,8 @@ emergency stop. Note what you see in `docs/manual-test.md`, check H.
    ```
 
    Sixteen routines 10 mm apart along X: each feeds the pin through the station pocket and
-   down the tube, withdraws it and turns the drum on one pocket, so a printed drum runs a
-   whole turn. Run `refill.g` with C16 first, since the count drops by one per pocket.
+   down the tube, withdraws it and asks you to turn the drum one click (or turns it, with
+   `--index motor`), so a printed drum runs a whole turn. Run `refill.g` with C16 first, since the count drops by one per pocket.
    The feed pushes any loaded insert out of the tube: start with an empty drum, then load
    inserts with a tray under the tool to watch them come out. `dry run` in the log.
 7. **A coupon, rehearse mode.** Slice `models/heatset_bringup_coupon.3mf` with the profile

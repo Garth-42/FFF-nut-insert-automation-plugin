@@ -31,10 +31,12 @@ names are the defaults in `heatset_limits.cfg`:
   `HEATSET_CONFIG` registers it as axis A at the start of a print
   (`MANUAL_STEPPER STEPPER=hs_pin GCODE_AXIS=A`) unless it already is. +A moves the pin down
   toward the mouth, 1 mm per mm.
-- `[manual_stepper hs_drum]` for the drum's index stepper, in degrees (`rotation_distance: 360`
+- Only for a drum with its own index stepper (`INDEX=motor`): `[manual_stepper hs_drum]`, in degrees (`rotation_distance: 360`
   with the gear ratio of your drive), with a homing switch that puts a pocket over the guide
   tube. Home it from the same direction every time. Each `HEATSET_INDEX` turns it on by
-  360 / pockets degrees, forward only. Not needed for a hand-fed tool (supply `hand`).
+  360 / pockets degrees, forward only. A drum turned by hand on its detent (`INDEX=hand`, the
+  default) needs none: `HEATSET_INDEX` pauses after each insert for you to turn it one click,
+  and you resume.
 - The float as the heat-set tool's probe (`[tool_probe]` and `[tool_probe_endstop]`), wired so
   that it reads triggered when unplugged.
 - `[save_variables]` (the drum count and its key are kept there as `hs_count` and `hs_key`), `[respond]`, `[pause_resume]` and
@@ -88,8 +90,8 @@ emergency stop. Note what you see in `docs/manual-test.md`, check I.
 1. **The float.** `HEATSET_CHECK_FLOAT` with the float free (open), pushed up by hand
    (TRIPPED) and unplugged (TRIPPED).
 2. **The pin and the drum.** Empty the drum, then `HEATSET_CHECK_PIN DIST=1 SPEED=1`: the pin
-   moves 1 mm down and back. `HEATSET_CHECK_DRUM COUNT=16 POCKETS=16` turns a whole turn one
-   pocket at a time: each must stop centred over the guide tube.
+   moves 1 mm down and back. Turn the drum a whole turn: each detent click (or, with a stepper,
+   each pocket of `HEATSET_CHECK_DRUM COUNT=16 POCKETS=16`) must stop centred over the tube.
 3. **The probe.** Select the heat-set tool, put the pad a few mm over a flat plate and run
    `PROBE PROBE_SPEED=1` a few times: it must stop when the float trips. Klipper's `PROBE`
    has no travel limit, so stay ready to stop it.

@@ -41,7 +41,7 @@ def test_header_commands():
     assert lines[0] == '; HEATSET profile "Concept I" heatsetcore 0.2.6'
     assert lines[-2:] == [
         'M98 P"heatset/config.g" K"M3x5.7" H3 D0.400 O0.000 U0.500 W5 Q"warn" B"normal" '
-        'L10.000 S"drum" C16',
+        'L10.000 S"drum" C16 J"hand"',
         'M98 P"heatset/require.g" K"M3x5.7" C1 S245']
 
 
@@ -97,7 +97,7 @@ def test_a_hand_fed_tool_never_indexes():
     assert not any("index.g" in line for line in lines)
     drum = emit.block_lines(example_profile(), example_block(p), 245.0)
     assert [x for x in drum if "index.g" not in x] == lines
-    assert emit.header_lines(p, 1, 245.0, "0.5.0")[-2].endswith(' S"hand" C16')
+    assert emit.header_lines(p, 1, 245.0, "0.5.0")[-2].endswith(' S"hand" C16 J"hand"')
 
 
 def test_the_feed_and_push_follow_the_seat_gap():
@@ -154,7 +154,7 @@ def test_klipper_header_and_preheat():
     assert lines[-2:] == [
         "HEATSET_CONFIG KEY=M3x5.7 TOOL=3 PAD_DROP=0.400 TRIP_OVERTRAVEL=0.000 "
         "SURFACE_TOL=0.500 TEMP_WINDOW=5 ON_PROUD=warn MODE=normal REHEARSE_LIFT=10.000 "
-        "SUPPLY=drum POCKETS=16",
+        "SUPPLY=drum POCKETS=16 INDEX=hand",
         "HEATSET_REQUIRE KEY=M3x5.7 COUNT=1 TEMP=245"]
     assert emit.preheat_line(p, 232.5) == "HEATSET_PREHEAT TEMP=232.5"
 

@@ -20,7 +20,7 @@ set global.hs_left = param.C
 if global.hs_mode != "rehearse"
   if !move.axes[global.hs_a].homed
     abort "heatset/require.g: home the pin (axis A) before printing"
-  if global.hs_supply == "drum"
+  if global.hs_supply == "drum" && global.hs_turn == "motor"
     if !move.axes[global.hs_u].homed
       abort "heatset/require.g: home the drum (axis U) before printing"
   M98 P"heatset/stock.g" C{param.C} L2

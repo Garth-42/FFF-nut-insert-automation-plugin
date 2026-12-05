@@ -17,6 +17,7 @@ import re
 
 FIRMWARES = ("reprapfirmware", "klipper")
 SUPPLIES = ("drum", "hand")   # concept I's revolver drum, or one insert loaded by hand
+INDEXES = ("hand", "motor")   # the drum turned by hand on a detent, at a prompt, or by its stepper
 TIMINGS = ("after_layer", "end_of_print")
 ON_PROUD = ("warn", "pause")
 MODES = ("normal", "rehearse", "dry")   # dry: rehearse heights, pin and drum moving
@@ -51,7 +52,8 @@ GROUPS = {
         "xy_local_speed": 30.0, "z_travel_speed": 10.0, "z_local_speed": 5.0,
     },
     "behaviour": {
-        "tool": 3, "firmware": "reprapfirmware", "supply": "drum", "timing": "after_layer",
+        "tool": 3, "firmware": "reprapfirmware", "supply": "drum", "drum_index": "hand",
+        "timing": "after_layer",
         "preheat_lead": 120.0, "preheat_layers": 2, "on_proud": "warn", "mode": "normal",
         "rehearse_lift": 10.0, "hole_d_min": 3.90, "hole_d_max": 4.20, "hole_extra_depth": 1.0,
         "min_wall": 1.6,
@@ -65,7 +67,7 @@ TBD = ["pin_ready", "drum_top", "pin_reach", "pad_dx", "pad_dy", "pad_drop", "bo
        "min_contact_area", "max_height_ratio"]
 # The panel's Machine settings tab: the tool's hardware, apart from the process settings.
 MACHINE_FIELDS = (*GROUPS["measured"], *GROUPS["motion"], "tool", "firmware", "supply",
-                  "magazine_capacity")
+                  "drum_index", "magazine_capacity")
 
 _POSITIVE = ("insert_length", "insert_od", "pin_ready", "pilot_length", "drum_top",
              "pin_reach", "pad_drop", "pad_d", "tube_od", "body_r", "float_travel",
@@ -76,7 +78,8 @@ _NON_NEGATIVE = ("body_clearance", "trip_overtravel", "seat_gap", "seat_dwell",
                  "resist_wait", "preheat_lead", "hole_extra_depth", "insert_temp_offset")
 _ANY_NUMBER = ("pad_dx", "pad_dy")
 _WHOLE = {"resist_retries": 0, "preheat_layers": 0, "tool": 0, "magazine_capacity": 1}
-_CHOICES = {"firmware": FIRMWARES, "supply": SUPPLIES, "timing": TIMINGS,
+_CHOICES = {"firmware": FIRMWARES, "supply": SUPPLIES, "drum_index": INDEXES,
+            "timing": TIMINGS,
             "on_proud": ON_PROUD, "mode": MODES}
 MEASURABLE = (*_POSITIVE, *_NON_NEGATIVE, *_ANY_NUMBER, *_WHOLE)
 

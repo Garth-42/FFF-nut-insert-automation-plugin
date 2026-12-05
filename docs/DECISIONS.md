@@ -513,3 +513,16 @@ Each entry says what differs from the spec and why. Newest last.
       pin-carriage spring with an optical sensor (the CAD thread); the O-ring's push-out
       force against trip_force; withdraw speed; homing order. Nothing here has run on a
       printer; the stand-ins in `tests/` are written from the firmware documentation.
+
+55. **The first drum turns by hand; the index stepper is optional.** Garth's next step is a
+    drum on a spring ball detent, turned by hand, before any index motor. A profile value,
+    `drum_index`, says how the drum turns: `hand` (the default) or `motor`. It reaches
+    firmware as `J"<index>"` (RepRapFirmware; `J` because `I` is the insert number's letter
+    in insert_start.g) and `INDEX=` (Klipper). With `hand`, the index step asks for one click
+    forward after each insert's withdraw: an `M291` with Turned or Stop the print in
+    RepRapFirmware, a pause in Klipper. No axis U or `[manual_stepper hs_drum]` is needed,
+    and the require step does not check the drum is homed. The G-code is the same for both
+    kinds apart from the header, so moving to a motor later is a profile change. Stopping the
+    print at the RepRapFirmware drum prompt counts the used pocket first, and says to turn
+    the drum before the next print. `heatsetcore.bringup` takes `--index`. The motor index,
+    its checks (`check_drum.g`, `HEATSET_CHECK_DRUM`) and tests all stay.

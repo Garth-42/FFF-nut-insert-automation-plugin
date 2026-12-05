@@ -21,7 +21,7 @@ THROAT, PRINT_HEATER = 2, 1         # THROAT: the pin heater
 
 
 def prof(**change) -> dict:
-    p = {**profile.default_profile(), "tbd": [], **change}
+    p = {**profile.default_profile(), "tbd": [], "drum_index": "motor", **change}
     assert profile.validate_profile(p) == []
     return p
 
@@ -314,6 +314,36 @@ def test_a_hand_fed_insert_can_be_left_out():
     k.run_file(print_text(p))
     assert k.aborted is None and k.z_probes == 2
     assert [row[-1] for row in log_rows(k)] == ["skipped", "done"]
+
+
+def test_a_hand_turned_drum_asks_for_a_click_after_each_feed():
+    """The first prototype: a drum on a spring ball detent, turned by hand at a prompt."""
+    p = prof(drum_index="hand")
+    k = printer(p)
+    k.axes = [a for a in k.axes if a["letter"] != "U"]          # no drum stepper
+    k.run('M98 P"heatset/init.g"')
+    k.run('M98 P"heatset/refill.g" K"M3x5.7" C16')
+    k.run_file(print_text(p))
+    assert k.aborted is None and len(choices(k)) == 2
+    assert all("Turn the drum one click on" in c for c in choices(k))
+    assert [row[-1] for row in log_rows(k)] == ["done", "done"] and k.globals["hs_count"] == 14
+    assert k.pos["A"] == 0.0
+
+
+def test_a_hand_turned_drum_can_stop_the_print_at_its_prompt():
+    p = prof(drum_index="hand")
+    k = printer(p)
+    k.answers = [1]                                             # Stop the print
+    k.run_file(print_text(p))
+    assert k.aborted.startswith("Heat-set: print stopped. stopped at the drum prompt")
+    assert k.pos["U"] == 0.0 and k.globals["hs_count"] == 15     # the first pocket was used
+
+
+def test_a_dry_run_with_a_hand_turned_drum_asks_for_each_pocket():
+    p = prof(drum_index="hand", mode="dry")
+    k = printer(p)
+    k.run_file(print_text(p))
+    assert len(choices(k)) == 2 and k.pos["U"] == 0.0 and k.globals["hs_count"] == 14
 
 
 # --- Refusals -------------------------------------------------------------------------------

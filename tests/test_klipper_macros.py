@@ -21,7 +21,8 @@ Z_TOP = 12.4
 
 
 def prof(**change) -> dict:
-    p = {**profile.default_profile(), "tbd": [], "firmware": "klipper", **change}
+    p = {**profile.default_profile(), "tbd": [], "firmware": "klipper", "drum_index": "motor",
+         **change}
     assert profile.validate_profile(p) == []
     return p
 
@@ -135,11 +136,21 @@ def test_a_hand_fed_tool_asks_for_each_insert_and_never_turns_a_drum():
     assert max(m.a for m in k.moves) == pytest.approx(routine.derived(p)["stroke"])
 
 
+def test_a_hand_turned_drum_pauses_for_a_click_after_each_feed():
+    """The first prototype: a drum on a spring ball detent, turned by hand at a pause."""
+    p = prof(drum_index="hand")
+    k = printer(p)
+    k.has_drum = False                     # no drum stepper needed
+    k.run_file(print_text(p))
+    assert len(k.pauses) == 2 and all("turn the drum one click on" in x for x in k.pauses)
+    assert k.drum_moves == [] and k.save_vars["hs_count"] == 10 and k.probes == 4
+
+
 def test_drum_supply_needs_the_drum_stepper():
     p = prof()
     k = printer(p)
     k.has_drum = False
-    with pytest.raises(KlipperError, match="manual_stepper hs_drum"):
+    with pytest.raises(KlipperError, match=r"hs_drum\] for the drum. Use INDEX=hand"):
         k.run_file(print_text(p))
 
 

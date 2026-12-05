@@ -21,13 +21,13 @@ Ask before changing any convention in the spec.
 
 Values marked TBD come from the prototype. The code ships with the placeholder defaults shown. Normal export stays blocked until every TBD is set; rehearse and dry mode run without them.
 
-Revised 5 Dec 2026 for concept I, the raised revolver, with the drum on its own index stepper.
+Revised 5 Dec 2026 for concept I, the raised revolver. The first drum turns by hand on a spring ball detent, at a prompt; its own index stepper comes later.
 
 ## Goal and scope
 
 Build the export step that writes the complete heat-set insertion routine into the G-code, with every hardware and process number taken from a tool profile set at slice time.
 
-- **The tool (concept I, the raised revolver):** a drum of pockets (16 by default; the count is a setting) sits about 20 mm above the guide tube mouth, each pocket holding one insert by an O-ring. The drum turns on its own index stepper. A hot pin on a lead screw (axis A) comes down through the station pocket, spears the insert on its pilot, carries it down an 11 mm guide tube and presses it into the hole, then withdraws up through the empty pocket so the drum can turn on. The whole tool floats on a preloaded spring and end stop: the float is the probe. A cold pad beside the tube finishes each insert flush.
+- **The tool (concept I, the raised revolver):** a drum of pockets (16 by default; the count is a setting) sits about 20 mm above the guide tube mouth, each pocket holding one insert by an O-ring. The drum indexes on a spring ball detent: first turned by hand, one click at a firmware prompt after each insert, later by its own index stepper. A hot pin on a lead screw (axis A) comes down through the station pocket, spears the insert on its pilot, carries it down an 11 mm guide tube and presses it into the hole, then withdraws up through the empty pocket so the drum can turn on. The whole tool floats on a preloaded spring and end stop: the float is the probe. A cold pad beside the tube finishes each insert flush.
 
 - **Input:** insert bodies named HEATSET\_\<key\> (same name rule as NUT\_\<key\>), the hole each one sits in, and the tool profile from the plugin settings.
 
@@ -55,7 +55,7 @@ After the probe, every height is measured from the surface the pad probe finds, 
 
 - **Axis A, the pin:** the lead screw's travel down from ready, 1 mm of A per 1 mm of pin travel. A0 is ready: the pin's shoulder R above the mouth, its pilot just above the drum so the drum can turn. +A moves the pin down toward the mouth. It homes to A0.
 
-- **The drum:** axis U in RepRapFirmware (rotational, degrees) and `[manual_stepper hs_drum]` in Klipper (rotation_distance 360). A homing switch puts a pocket over the tube; it always approaches from the same direction. Each index turns the drum forward by 360 / pockets degrees: 22.5° for 16 pockets. The G-code never names a drum angle; it passes the pocket count and calls the index.
+- **The drum:** with drum_index `hand`, the detent holds a pocket over the tube and the index is a prompt to turn it one click forward. With `motor`, axis U in RepRapFirmware (rotational, degrees) or `[manual_stepper hs_drum]` in Klipper (rotation_distance 360); a homing switch puts a pocket over the tube, always approached from the same direction, and each index turns the drum forward by 360 / pockets degrees: 22.5° for 16 pockets. The G-code never names a drum angle; it passes the pocket count and the index kind and calls the index.
 
 - **Pad offset:** (pad_dx, pad_dy) = pad centre minus mouth centre, in printer axes. To put the pad over (x, y), command X = x - pad_dx, Y = y - pad_dy.
 
@@ -136,7 +136,8 @@ The tool profile lives in the plugin settings (get_config / save_config), is edi
 | tool | T number | TBD (3) | The heat-set tool's index. |
 | firmware | reprapfirmware, klipper | reprapfirmware | Emitter flavour. |
 | supply | drum, hand | drum | Where inserts come from. hand: one loaded into the station pocket by hand per insert, at a prompt; no index. |
-| magazine_capacity | pockets | 16 | Pockets in the drum. Passed to firmware, which indexes by 360 / pockets. |
+| drum_index | hand, motor | hand | How the drum turns. hand: one detent click by hand at a prompt after each insert, no drum stepper. motor: its own stepper. |
+| magazine_capacity | pockets | 16 | Pockets in the drum. Passed to firmware, which indexes a motor drum by 360 / pockets. |
 | timing | end_of_print, after_layer | after_layer | after_layer runs a block right after the layer that prints z_top. |
 | preheat_lead | s | 120 | The preheat goes this long before each block, from Orca's time estimates. |
 | preheat_layers | layers | 2 | Fallback lead when no time estimates are found. |
@@ -216,7 +217,7 @@ Every insert runs the same twelve steps. Bracketed names are the commands the G-
 
 8.  **Withdraw** \[withdraw.g, HEATSET_WITHDRAW\]: A back to 0 at withdraw_speed. The pin comes up out of the insert, through the tube and the empty pocket, clear of the drum.
 
-9.  **Index** \[index.g, HEATSET_INDEX\]: drum supply only, once the feed has started and the pin is at ready: turn the drum forward 360 / pockets. Skipped for hand supply and in rehearse mode.
+9.  **Index** \[index.g, HEATSET_INDEX\]: drum supply only, once the feed has started and the pin is at ready. drum_index hand: ask for one click forward and wait (RepRapFirmware: Turned or Stop the print; Klipper: pause, resume once turned). motor: turn the drum forward 360 / pockets. Skipped for hand supply and in rehearse mode.
 
 10. **Lift and swap:** mouth to g + travel_lift, then XY to (x - pad_dx, y - pad_dy), the pad over the insert.
 
@@ -249,7 +250,7 @@ Value letters avoid G, M, N, T and P. Header:
 ```gcode
 ; HEATSET profile "{profile_name}" heatsetcore {version}
 ; {variable} = {value}   (one line per profile value, then the derived values)
-M98 P"heatset/config.g" K"{insert_key}" H{tool} D{p} O{delta} U{surface_tol} W{temp_window} Q"{on_proud}" B"{mode}" L{rehearse_lift} S"{supply}" C{magazine_capacity}
+M98 P"heatset/config.g" K"{insert_key}" H{tool} D{p} O{delta} U{surface_tol} W{temp_window} Q"{on_proud}" B"{mode}" L{rehearse_lift} S"{supply}" C{magazine_capacity} J"{drum_index}"
 M98 P"heatset/require.g" K"{insert_key}" C{total_inserts} S{temp}
 ```
 
@@ -287,7 +288,7 @@ Header:
 ```gcode
 ; HEATSET profile "{profile_name}" heatsetcore {version}
 ; {variable} = {value}   (one line per profile value, then the derived values)
-HEATSET_CONFIG KEY={insert_key} TOOL={tool} PAD_DROP={p} TRIP_OVERTRAVEL={delta} SURFACE_TOL={surface_tol} TEMP_WINDOW={temp_window} ON_PROUD={on_proud} MODE={mode} REHEARSE_LIFT={rehearse_lift} SUPPLY={supply} POCKETS={magazine_capacity}
+HEATSET_CONFIG KEY={insert_key} TOOL={tool} PAD_DROP={p} TRIP_OVERTRAVEL={delta} SURFACE_TOL={surface_tol} TEMP_WINDOW={temp_window} ON_PROUD={on_proud} MODE={mode} REHEARSE_LIFT={rehearse_lift} SUPPLY={supply} POCKETS={magazine_capacity} INDEX={drum_index}
 HEATSET_REQUIRE KEY={insert_key} COUNT={total_inserts} TEMP={temp}
 ```
 
@@ -324,7 +325,7 @@ HEATSET_END
 
 **Worked example (golden tests)**
 
-Defaults, with the placeholder for every TBD; PETG at 245 °C; tool 3; drum supply, 16 pockets; one insert on object bracket_1 at X 120, Y 80, z_top 12.4; end_of_print; tallest printed point 12.4. Derived: feed 22.5, push 4.9, feed_ticks 45, ticks 24, z_safe 17.4. tests/data/heatset_golden_rrf.gcode:
+Defaults, with the placeholder for every TBD; PETG at 245 °C; tool 3; drum supply, 16 pockets, turned by hand; one insert on object bracket_1 at X 120, Y 80, z_top 12.4; end_of_print; tallest printed point 12.4. Derived: feed 22.5, push 4.9, feed_ticks 45, ticks 24, z_safe 17.4. tests/data/heatset_golden_rrf.gcode:
 
 ```gcode
 ; HEATSET block 1: end_of_print, inserts=1, key M3x5.7
@@ -383,7 +384,7 @@ Every A and U move goes through a command, so firmware can apply limits and the 
 
 | RepRapFirmware | Klipper | Parameters | What it does |
 |---|---|---|---|
-| config.g | HEATSET_CONFIG | key, tool, pad drop, overtravel, surface_tol, temp_window, on_proud, mode, rehearse_lift, supply, pockets | Checks the values against the limits and the printer (tool, pin, drum for drum supply, float) and keeps them for this print. |
+| config.g | HEATSET_CONFIG | key, tool, pad drop, overtravel, surface_tol, temp_window, on_proud, mode, rehearse_lift, supply, pockets, index | Checks the values against the limits and the printer (tool, pin, drum stepper for a motor drum, float) and keeps them for this print. |
 | require.g | HEATSET_REQUIRE | key, count, temp | Before the first layer: right key loaded, stock at least count (drum supply, not in rehearse), temp within limits, pin and drum homed. |
 | preheat.g | HEATSET_PREHEAT | temp | Sets the pin heater target without waiting. |
 | begin.g | HEATSET_BEGIN | key, temp, z_safe, count | Saves state and the current tool, lifts to z_safe, selects the heat-set tool, puts the pin at ready (not in rehearse), waits for temp, checks stock. |
@@ -393,7 +394,7 @@ Every A and U move goes through a command, so firmware can apply limits and the 
 | feed.g | \_HS_FEED_START, \_HS_FEED_TICK, \_HS_FEED_END | total, step, speed, dwell | Pin from A0 down by total, stopping the insert if the float trips; marks the pocket used; then dwells. RepRapFirmware: one `G38.3 K<probe> A..`. |
 | push.g | \_HS_PUSH_START, \_HS_PUSH_TICK, \_HS_PUSH_END | total, step, speed, wait, retries | The hot push with its resist waits. RepRapFirmware: G38.3 moves with waits. |
 | withdraw.g | HEATSET_WITHDRAW | speed | Pin back to A0. |
-| index.g | HEATSET_INDEX | none | Drum forward 360 / pockets, only with drum supply, a started feed, the pin at A0 and not in rehearse. |
+| index.g | HEATSET_INDEX | none | Only with drum supply, a started feed, the pin at A0 and not in rehearse: asks for one click (hand), or turns the drum 360 / pockets (motor). |
 | press.g | HEATSET_PRESS | speed, dwell, tol, guard | Needs the float open; probes, dwells, computes proud and acts. |
 | insert_done.g | HEATSET_INSERT_DONE | none | Counts the pocket out (drum supply, feed started), saves the count, logs the insert; clears skip. |
 | end.g | HEATSET_END | none | Lifts to z_safe, returns to the saved tool, restores state. |
@@ -469,7 +470,9 @@ Hard limits live in limits.g and \_HS_LIMITS in the printer config, never in G-c
 
 - **Withdraw speed.** The pin must come out of a hot insert without pulling it back; withdraw_speed may need a pause before it, to let the plastic set.
 
-- **Homing.** Homing the pin must not drive it into the drum, and homing the drum must happen with the pin at ready.
+- **Homing.** Homing the pin must not drive it into the drum, and homing a motor drum must happen with the pin at ready.
+
+- **A hand-turned drum** relies on the person turning exactly one click. Two clicks skip a full pocket (an insert left behind); none leaves the pin over the empty pocket, so the next feed meets no insert and nothing catches it yet. If RepRapFirmware is stopped at the drum prompt, the pocket is counted but not turned: turn it before the next print.
 
 ## Tests and acceptance
 
@@ -487,7 +490,7 @@ Each milestone ends with its tests passing.
 
 6.  **Firmware macros:** every command, run on the emitted G-code in tests/rrf_sim.py and tests/klipper_sim.py: a normal print, rehearse and dry mode, a hand-fed tool, and every failure path.
 
-7.  **Bring-up (manual):** check the float, the pin and the drum; a rehearse air test; a dry air test over 16 pockets with an empty drum, then a loaded one over a tray; measure and fill every TBD; then single inserts into flat coupons, tuning g, h and c.
+7.  **Bring-up (manual):** check the float and the pin; a rehearse air test; a dry air test over 16 pockets, turning the drum by hand at each prompt, with an empty drum, then a loaded one over a tray; measure and fill every TBD; then single inserts into flat coupons, tuning g, h and c.
 
 Done means:
 

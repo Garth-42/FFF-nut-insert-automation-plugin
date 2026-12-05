@@ -1,14 +1,16 @@
 """Bring-up files for the heat-set tool: its whole routine in the air.
 
     uv run python -m heatsetcore.bringup --x 150 --y 150 [--z 40] [--count 1]
-        [--mode rehearse|dry] [--supply drum|hand] [--firmware klipper]
+        [--mode rehearse|dry] [--supply drum|hand] [--index hand|motor] [--firmware klipper]
         [--settings nut_settings.json] [--key M3x5.7] [--out air_test.gcode]
 
 COUNT inserts' routines in a row along X from X, Y, their surface taken Z above the bed,
 where nothing is: the tool change, every move and every heat-set command, with no heat and
 no probe. In rehearse mode (the default) the pin and the drum stay still too. In dry mode
 they move as in a print: each insert's feed, push and withdraw, and with a drum an index
-after each, so a printed drum and its index stepper can be run through COUNT pockets. A dry
+after each, so a printed drum can be run through COUNT pockets: with --index hand the
+firmware asks you to turn it one detent click after each, with --index motor its stepper
+turns it. A dry
 run's feed pushes each loaded insert out of the guide tube: run it with an empty drum, or a
 tray under the tool. Both modes keep the pad probe_start or more above Z. Run it on a homed
 printer with the bed clear, the first time with a hand near the emergency stop.
@@ -102,6 +104,8 @@ def main(argv=None) -> int:
                         help="rehearse: nothing moves on the tool; dry: the pin and drum move")
     parser.add_argument("--supply", choices=profile.SUPPLIES,
                         help="the profile's supply when left out")
+    parser.add_argument("--index", choices=profile.INDEXES,
+                        help="how the drum turns, the profile's when left out")
     parser.add_argument("--firmware", choices=profile.FIRMWARES,
                         help="the profile's firmware when left out")
     parser.add_argument("--settings", help="settings JSON from the Nut panel's Export button")
@@ -114,6 +118,8 @@ def main(argv=None) -> int:
             prof = {**prof, "firmware": args.firmware}
         if args.supply:
             prof = {**prof, "supply": args.supply}
+        if args.index:
+            prof = {**prof, "drum_index": args.index}
         text = air_test(prof, args.x, args.y, args.z, count=args.count, mode=args.mode)
     except (ValueError, OSError) as exc:
         print(f"heatsetcore.bringup: {exc}", file=sys.stderr)

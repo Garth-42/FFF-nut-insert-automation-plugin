@@ -60,7 +60,7 @@ def test_the_air_test_on_klipper():
 
 
 def test_a_dry_air_test_runs_the_pin_and_turns_the_drum_on_rrf():
-    p = profile.default_profile()
+    p = {**profile.default_profile(), "drum_index": "motor"}
     k = rrf()
     k.run('M98 P"heatset/refill.g" K"M3x5.7" C16')
     k.float.surface = lambda x, y, n: None
@@ -75,8 +75,22 @@ def test_a_dry_air_test_runs_the_pin_and_turns_the_drum_on_rrf():
     assert sorted({round(m.x, 3) for m in k.moves if m.a > 0}) == [150.0, 160.0, 170.0]
 
 
+def test_a_dry_air_test_with_a_hand_turned_drum_asks_for_each_click_on_rrf():
+    p = profile.default_profile()                   # drum_index hand: the first prototype
+    k = rrf()
+    k.axes = [a for a in k.axes if a["letter"] != "U"]          # no drum stepper yet
+    k.run('M98 P"heatset/init.g"')
+    k.run('M98 P"heatset/refill.g" K"M3x5.7" C16')
+    k.float.surface = lambda x, y, n: None
+    k.run_file(bringup.air_test(p, 150.0, 150.0, Z, count=16, mode="dry"))
+    assert k.aborted is None and k.z_probes == 0 and k.max_target[2] == 0.0
+    asked = [text for mode, _, text in k.dialogs if mode == 4]
+    assert len(asked) == 16 and all("Turn the drum one click on" in t for t in asked)
+    assert k.globals["hs_count"] == 0
+
+
 def test_a_dry_air_test_on_klipper():
-    p = {**profile.default_profile(), "firmware": "klipper"}
+    p = {**profile.default_profile(), "firmware": "klipper", "drum_index": "motor"}
     k = Klipper(*KLIPPER)
     k.save_vars.update({"hs_count": 16, "hs_key": "M3x5.7"})
     k.float = KlipperFloat(surface=lambda x, y: None)
@@ -114,6 +128,9 @@ def test_the_command_line_takes_the_exported_settings(tmp_path, capsys):
     assert "no heat-set profile has key M9x9" in capsys.readouterr().err
     assert bringup.main(["--x", "150", "--y", "120", "--count", "2", "--mode", "dry",
                          "--supply", "hand", "--out", str(out)]) == 0
+    assert bringup.main(["--x", "150", "--y", "120", "--mode", "dry", "--index", "motor",
+                         "--firmware", "klipper"]) == 0
+    assert "INDEX=motor" in capsys.readouterr().out
     text = out.read_text()
     assert 'B"dry"' in text and 'S"hand"' in text and "index.g" not in text
     assert text.count('heatset/feed.g') == 2
